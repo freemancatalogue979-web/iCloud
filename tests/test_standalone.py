@@ -68,6 +68,40 @@ def serve(pages):
     return host, f"http://127.0.0.1:{host.server_port}"
 
 
+class Refusing(BaseHTTPRequestHandler):
+    """A host with something in front of the files: it refuses the request.
+
+    This is what Cloudflare's bot protection does to a library's user agent,
+    and what mod_security, a WAF rule or a password on the folder does to a
+    request it does not like. No file is looked for and none is served.
+    """
+
+    status = 403
+    body = (b"<html><head><title>Attention Required! | Cloudflare</title>"
+            b"</head><body>Sorry, you have been blocked</body></html>")
+    seen: list = []
+
+    def do_GET(self):
+        Refusing.seen.append(dict(self.headers))
+        self.send_response(Refusing.status)
+        self.send_header("Content-Type", "text/html")
+        self.end_headers()
+        self.wfile.write(Refusing.body)
+
+    def log_message(self, *args):
+        pass
+
+
+def serve_refusing(status=403, body=None):
+    Refusing.status = status
+    if body is not None:
+        Refusing.body = body
+    Refusing.seen = []
+    host = HTTPServer(("127.0.0.1", 0), Refusing)
+    threading.Thread(target=host.serve_forever, daemon=True).start()
+    return host, f"http://127.0.0.1:{host.server_port}"
+
+
 def main():
     data = standalone.build(SERVER)
     zip_file = zipfile.ZipFile(io.BytesIO(data))
@@ -202,6 +236,48 @@ def main():
         answer = asyncio.run(standalone.check_copy(origin))
         check("a host with no file there is caught",
               answer["kind"] == "missing", answer)
+    finally:
+        host.shutdown()
+
+    # A host that refuses the check before any file is served. The copy may
+    # be perfectly right; what the panel must not do is say the host sent
+    # "something that is neither the launcher nor a capture", because that
+    # sends the operator looking at the wrong thing.
+    host, origin = serve_refusing()
+    try:
+        answer = asyncio.run(standalone.check_copy(origin))
+        check("a host that refuses the check says so",
+              answer["kind"] == "forbidden" and not answer["ok"], answer)
+        check("...and it is not called 'neither the launcher nor a capture'",
+              "neither the launcher" not in answer["said"], answer["said"])
+        check("...and Cloudflare is named, because its page says so",
+              "Cloudflare" in answer["said"], answer["said"])
+        check("...and the operator is told what to do about it",
+              "allow" in answer["said"].lower(), answer["said"])
+        sent = Refusing.seen[-1]
+        check("...and the check asked the way a browser asks",
+              str(sent.get("User-Agent", "")).startswith("Mozilla/5.0"),
+              sent.get("User-Agent"))
+    finally:
+        host.shutdown()
+
+    host, origin = serve_refusing(
+        status=401, body=b"<html><head><title>401 Unauthorized</title></head></html>")
+    try:
+        answer = asyncio.run(standalone.check_copy(origin))
+        check("a password in front of the copy is said to be a password",
+              answer["kind"] == "forbidden" and
+              "password" in answer["said"], answer)
+    finally:
+        host.shutdown()
+
+    host, origin = serve_refusing(
+        status=503, body=b"<html><head><title>503</title></head></html>")
+    try:
+        answer = asyncio.run(standalone.check_copy(origin))
+        check("a host in trouble is said to be the host's trouble",
+              answer["kind"] == "error" and
+              "not the copy's" in answer["said"], answer)
     finally:
         host.shutdown()
 

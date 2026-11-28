@@ -234,6 +234,77 @@ def refused_origins() -> list:
 CHECK_TIMEOUT = 12
 CHECK_BYTES = 262144
 
+# How the check introduces itself.
+#
+# It is one HTTP GET from this machine, and a default library user agent is
+# a thing hosts refuse on sight: Cloudflare's bot protection, a WAF rule,
+# cPanel's mod_security - each of them answers "Python-urllib/3.x" with 403
+# before it looks for a file at all. The check would then say the host sent
+# something that is not a capture, when what happened is that the check was
+# never let in.
+#
+# So it asks the way a browser asks, and the answer the panel reads is the
+# answer a visitor would get.
+CHECK_HEADERS = {
+    "User-Agent": ("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
+                   "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"),
+    "Accept": ("text/html,application/xhtml+xml,application/xml;q=0.9,"
+               "image/avif,image/webp,*/*;q=0.8"),
+    "Accept-Language": "en-US,en;q=0.9",
+    "Cache-Control": "no-cache",
+    "Pragma": "no-cache",
+}
+
+
+def _title_of(body: str) -> str:
+    """The title of the page that was sent, if it has one."""
+    match = re.search(r"<title[^>]*>(.*?)</title>", body or "",
+                      re.IGNORECASE | re.DOTALL)
+    if not match:
+        return ""
+    said = re.sub(r"\s+", " ", match.group(1)).strip()
+    return said[:120]
+
+
+def _forbidden_said(status: int, body: str, origin: str) -> str:
+    """What a 401/403 means, in words the operator can act on.
+
+    The file is probably right there. What refused the request is something
+    in front of it - a firewall, bot protection, a rule, a password - and
+    that thing has to be told to let this machine through, or the check can
+    never see what a visitor sees.
+    """
+    low = (body or "").lower()
+    title = _title_of(body)
+    named = f' The page it answered with is titled "{title}".' if title else ""
+    where = (origin or "").split("://")[-1].split("/")[0] or "the host"
+
+    if "cloudflare" in low or "attention required" in low or "cf-error" in low:
+        return (f"the host answered {status} before any file was served - "
+                f"Cloudflare refused the check, so it never reached the "
+                f"copy.{named} That is Cloudflare's bot protection or a WAF "
+                f"rule, not the copy being wrong. In Cloudflare, allow this "
+                f"machine's address for {where} (Security → WAF → allow), or "
+                f"turn Bot Fight Mode off for it, and check again.")
+    if "mod_security" in low or "modsecurity" in low or "not acceptable" in low:
+        return (f"the host answered {status} before any file was served - "
+                f"mod_security on the host refused the check, so it never "
+                f"reached the copy.{named} Allow this machine's address in "
+                f"the host's mod_security rules (or the /src/ path), and "
+                f"check again.")
+    if "authentication" in low or "unauthorized" in low or status == 401:
+        return (f"the host answered {status} - the copy is behind a password "
+                f"the check does not have, so it never reached the "
+                f"copy.{named} Take the password off the folder the copy is "
+                f"in, or leave the address of the copy as the hostname a "
+                f"visitor uses.")
+    return (f"the host answered {status} before any file was served, so the "
+            f"check never reached the copy.{named} That is something in front "
+            f"of the files - a firewall, a WAF rule, hotlink protection or a "
+            f"password - refusing this machine, and not the copy being "
+            f"wrong. Allow this machine's address (or the /src/ path) and "
+            f"check again.")
+
 
 async def check_copy(origin: str, page: str = "/src/1.html") -> dict:
     """Is the copy serving the captures?
@@ -247,7 +318,14 @@ async def check_copy(origin: str, page: str = "/src/1.html") -> dict:
       the visitor's page reloads for ever;
     * nothing at all - the files were never uploaded.
 
-    So the host is asked, and the answer is read.
+    And there is a fourth, which is not about the copy at all: the host
+    refusing the request (403, or a password) before any file is served.
+    That is a firewall, bot protection or a rule in front of the files, and
+    it is said as itself - a check that reports "something that is neither
+    the launcher nor a capture" when it was simply not let in sends the
+    operator looking in the wrong place.
+
+    So the host is asked, the way a browser asks, and the answer is read.
     """
     said = (origin or "").strip().rstrip("/")
     if not said:
@@ -258,7 +336,7 @@ async def check_copy(origin: str, page: str = "/src/1.html") -> dict:
         said = "https://" + said
     url = said + page
 
-    request = urllib.request.Request(url, method="GET")
+    request = urllib.request.Request(url, method="GET", headers=CHECK_HEADERS)
 
     def ask():
         with urllib.request.urlopen(request, timeout=CHECK_TIMEOUT) as answer:
@@ -270,8 +348,15 @@ async def check_copy(origin: str, page: str = "/src/1.html") -> dict:
 
         status, body = await asyncio.to_thread(ask)
     except urllib.error.HTTPError as exc:
+        # An error is an answer too, and the page it carries says who gave
+        # it: Cloudflare's block page has its name in the title, and a
+        # host's password box says so in its own. So it is read like any
+        # other answer.
         status = exc.code
-        body = ""
+        try:
+            body = exc.read(CHECK_BYTES).decode("utf-8", "replace")
+        except Exception:
+            body = ""
     except Exception as exc:
         return {"ok": False, "kind": "unreachable", "url": url,
                 "said": f"the copy could not be reached: {exc}"}
@@ -281,6 +366,21 @@ async def check_copy(origin: str, page: str = "/src/1.html") -> dict:
                 "said": f"the host answered 404 - there is no file at {page}. "
                         f"The zip's files have to be uploaded so that {page} "
                         f"is one of them."}
+
+    # A refusal in front of the files: the file is there or it is not, but
+    # nothing was served, so nothing about the copy can be said yet.
+    if status in (401, 403):
+        return {"ok": False, "kind": "forbidden", "status": status, "url": url,
+                "title": _title_of(body),
+                "said": _forbidden_said(status, body, said)}
+
+    if status >= 500:
+        return {"ok": False, "kind": "error", "status": status, "url": url,
+                "title": _title_of(body),
+                "said": f"the host answered {status} - the host itself is in "
+                        f"trouble, and nothing was served. Try again in a "
+                        f"moment; if it keeps saying so, it is the host's "
+                        f"error and not the copy's."}
 
     # The launcher is the page that asks the server for the question and
     # draws the mark; the capture is the page with the engine in it.

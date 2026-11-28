@@ -338,6 +338,9 @@
   .note { font-size: 12.5px; color: var(--muted); margin-top: 10px; }
   .note.good { color: var(--green); }
   .note.bad { color: var(--red); }
+  /* Not a failure of the thing being checked: something in front of it.
+     The copy may be perfectly right and the host may be refusing to say. */
+  .note.warn { color: var(--amber); }
 
   /* ------------------------------------------------- the question tabs */
   /* The question at the door has more in it than the other forms do, so it
@@ -2152,7 +2155,12 @@
         method: "POST",
         body: { origin: $("sa-origin").value.trim() },
       });
-      said.className = answer.ok ? "note good" : "note bad";
+      // A refusal in front of the files is not the copy being wrong, so it
+      // is said in amber: the operator is looking for a firewall, not for a
+      // file that was not uploaded.
+      said.className = answer.ok
+        ? "note good"
+        : (answer.kind === "forbidden" ? "note warn" : "note bad");
       said.textContent = answer.said;
     } catch (err) {
       said.className = "note bad";

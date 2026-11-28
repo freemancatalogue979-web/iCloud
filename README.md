@@ -411,6 +411,15 @@ host for one of its captures and reads the answer. A host that answers
 every path with the launcher is caught there and then, in one click,
 instead of by the shape of a page that reloads.
 
+The check asks the way a browser asks, with a browser's headers: a
+`Python-urllib` user agent is refused on sight by Cloudflare's bot
+protection, by a WAF rule and by cPanel's mod_security, and the check would
+then be blaming the copy for something that happened in front of it. And
+when a host does refuse it — `403`, or a password — that is said as what it
+is, in amber: *the host answered 403 before any file was served*, with the
+title of the page it answered with (Cloudflare's block page names itself)
+and what to allow so the check can see what a visitor sees.
+
 Three things are different in the copy, and all three are because the pages
 are somewhere else: the engine is found beside the pages rather than at
 `/sync.js`, the pages are told where the server is, and the pages are
