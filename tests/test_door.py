@@ -153,6 +153,26 @@ async def main():
     check("the question can be put in again", once.count(door.MARK) == 1)
     check("...and doing it twice changes nothing", door.refresh(once) == once)
 
+    # Every capture in the folder is the block as it is written now, so that
+    # a page cannot be quietly unprotected while the others are not. This is
+    # what `python3 door.py --check` says, and it has to say it without
+    # changing anything - so the check is run against the pages themselves.
+    here = Path(__file__).resolve().parent.parent
+    drifted = [p.name for p in sorted((here / "src").glob("*.html"))
+               if door.refresh(p.read_text(encoding="utf-8", errors="replace"))
+               != p.read_text(encoding="utf-8", errors="replace")]
+    check("every capture carries the block as it is written now",
+          not drifted, ", ".join(drifted))
+    check("...and there is more than one capture to be sure of it",
+          len(list((here / "src").glob("*.html"))) > 1)
+
+    import subprocess
+    said = subprocess.run([sys.executable, "door.py", "--check"], cwd=str(here),
+                          capture_output=True, text=True)
+    check("door.py --check passes on the folder", said.returncode == 0,
+          (said.stdout + said.stderr)[-400:])
+    check("...and it writes nothing", "put in" not in said.stdout, said.stdout[-200:])
+
     # ---- the server, and what it says to a page ---------------------------
     # The panel is asked a question in the test, so that there is one to ask.
     admin.STORE = admin.Store(Path(scratch) / "panel.json")

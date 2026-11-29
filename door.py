@@ -876,18 +876,37 @@ if __name__ == "__main__":
     # Every capture in src/, with the question as it is written here. This is
     # the one command a refreshed capture needs, and it is safe to run on a
     # page that already has one: the block is replaced, not doubled.
+    #
+    #     python3 door.py             put the question in
+    #     python3 door.py --check     say whether a page has drifted (exit 1)
+    #
+    # --check writes nothing. A page whose block is older than this file, or
+    # whose policy says nothing about the widget, is a page that can go
+    # quietly unprotected - and "quietly" is the whole problem.
+    import sys
     from pathlib import Path
+
+    checking = "--check" in sys.argv[1:]
 
     here = Path(__file__).resolve().parent
     folder = here / "src"
     pages = sorted(folder.glob("*.html"))
     if not pages:
         print("no captures in src/")
+    stale = 0
     for page in pages:
         text = page.read_text(encoding="utf-8", errors="replace")
         done = refresh(text)
+        name = page.relative_to(here)
         if done != text:
+            stale += 1
+            if checking:
+                print(f"{name}: not as it is written here - run: python3 door.py")
+                continue
             page.write_text(done, encoding="utf-8")
-            print(f"{page.relative_to(here)}: the question put in")
+            print(f"{name}: the question put in")
         else:
-            print(f"{page.relative_to(here)}: already as it is written here")
+            print(f"{name}: already as it is written here")
+    if checking and stale:
+        print(f"{stale} page(s) would change - run: python3 door.py")
+        raise SystemExit(1)

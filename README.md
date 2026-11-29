@@ -338,6 +338,17 @@ even loaded, so a machine with the question turned off does not send its
 visitors to Cloudflare for nothing. No key is written into the zip: one
 zip, any key, for as long as it is there.
 
+**The whole of it is written down in two places.** `docs/SECURITY.md` is
+the wiring end to end — every check, where it lives, what it costs, and
+what the app deliberately does not do. `docs/PROTECT-A-PAGE.md` is how to
+put the same door in front of a page that does not exist yet: a new capture
+(no code), a new page the server serves, a page that will live on another
+host, and a project that is not this one.
+
+**A page cannot drift out of it quietly.** `python3 door.py` puts the block
+in every capture; `python3 door.py --check` says whether one is stale and
+exits non-zero if it is, writing nothing.
+
 ## The panel's rooms
 
 ### Proxy
@@ -1562,6 +1573,10 @@ the project virtualenv by itself.
 - `proxy_check.py` — asks the proxy who it is and where it leaves from,
   without opening a browser: `python proxy_check.py de`
 - `tests/` — the suites above
+- `docs/SECURITY.md` — the door wired end to end: every layer, every
+  check, and the honest limits of each
+- `docs/PROTECT-A-PAGE.md` — the same door in front of a new page, in
+  four recipes, with the checklist and the failures explained
 
 ## Note
 
