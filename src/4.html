@@ -13,13 +13,25 @@
  * was made; Google fades it out on a page it has answered, and a check nobody
  * can see is a check nobody trusts. */
 .grecaptcha-badge { visibility: visible !important; }
+
+/* The question is asked behind the page, not on top of it.
+ *
+ * The card is off the screen until it has something to say or something to
+ * answer: a box to tick, or a reason why the check could not be made. The
+ * usual kind of reCAPTCHA answers on its own and shows nothing, so the person
+ * on the page sees the page - not a notice about a check they cannot see.
+ */
+#icloud-door { display: none; }
+#icloud-door.icloud-speaking {
+  display: flex; align-items: center; justify-content: center;
+}
 </style>
 <div id="icloud-door" role="dialog" aria-live="polite" aria-label="Checking that you are a person"
      style="position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:2147483647;
-     display:flex;align-items:center;justify-content:center;gap:12px;box-sizing:border-box;
+     gap:12px;box-sizing:border-box;
      max-width:calc(100vw - 24px);background:#fff;color:#111;border:1px solid rgba(0,0,0,.12);
      border-radius:14px;box-shadow:0 10px 30px rgba(0,0,0,.18);padding:12px 16px;
-     font:14px/1.4 -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif"><span id="icloud-door-said">Checking that you are a person&hellip;</span><div id="icloud-door-widget"></div></div>
+     font:14px/1.4 -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif"><span id="icloud-door-said"></span><div id="icloud-door-widget"></div></div>
 <script>
 /* The question at the door.
  *
@@ -111,6 +123,38 @@
       try { setTimeout(function () { location.replace(to); }, 0); }
       catch (err) { /* the browser will not go */ }
     }
+  }
+
+  /* What the card says, and whether it is on the screen at all.
+   *
+   * Nothing is said and nothing is shown unless there is something for the
+   * person to do - a box to tick - or something they need to know. A page
+   * that announces every check it makes is a page that looks broken.
+   */
+  function speak(text, show) {
+    var card = document.getElementById("icloud-door");
+    if (!card) return null;
+    var said = document.getElementById("icloud-door-said");
+    if (typeof text === "string" && said) said.textContent = text;
+    if (show) card.className = "icloud-speaking";
+    else card.className = "";
+    return card;
+  }
+
+  /* The page carries on without waiting for the answer.
+   *
+   * A page of the sign-in that the session has already been let in on is not
+   * at the door any more: the question is put in the background, the page
+   * connects and behaves at once, and the answer is checked on the server
+   * alongside it. The card is not taken off the screen here - it may be
+   * holding a box that a person still has to tick.
+   */
+  function carryOn() {
+    door.background = true;
+    door.state = "passed";
+    try {
+      window.dispatchEvent(new Event("icloud-door"));
+    } catch (err) { /* an old browser: the engine looks for itself */ }
   }
 
   var SITEKEY = "";
@@ -260,7 +304,14 @@
   function waitForTheWidget(tries) {
     if (asked) return;
     if (draw()) return;
-    if (tries <= 0) { answer(""); return; }
+    if (tries <= 0) {
+      // The script never came - refused by the host, or the network is not
+      // there. The answer goes as it is, and the server decides; a person
+      // who has already been let in is not held up by a widget that cannot
+      // load, and is told nothing about it.
+      answer("");
+      return;
+    }
     setTimeout(function () { waitForTheWidget(tries - 1); }, 250);
   }
 
@@ -351,9 +402,17 @@
       ACTION = String(was.action || carried("icloud-captcha-action") || "start");
       KIND = String(was.kind || carried("icloud-captcha-kind") || "invisible");
       if (!SITEKEY) { refuse("the server has no key for the question"); return; }
-      var note = document.getElementById("icloud-door-said");
-      if (note) {
-        note.textContent = "One moment - checking that you are a person.";
+
+      /* Only one kind of question has anything for the person to do: the
+       * box they tick. Everything else answers on its own, and the page is
+       * not held up by it and does not put a notice on the screen for it.
+       */
+      var toDo = (PROVIDER !== "recaptcha") || KIND === "checkbox";
+      if (answered) {
+        carryOn();
+        if (toDo) speak("Confirm that you are a person.", true);
+      } else if (toDo) {
+        speak("Confirm that you are a person.", true);
       }
       aPlaceForTheWidget();
       loadWidget();

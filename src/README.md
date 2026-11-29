@@ -46,8 +46,8 @@ font (see below) — and the question at the door.
 ## The question at the door
 
 Every page here carries Google's reCAPTCHA in the page itself: four `meta`
-tags saying which question is being asked and with which key, a card at the
-bottom of the screen, and the script that asks it. It is written by `door.py`
+tags saying which question is being asked and with which key, a card that is
+kept off the screen, and the script that asks it. It is written by `door.py`
 in the repository root, once, and put into every capture — the five pages
 cannot drift apart, and the tests say so. Refresh a capture and it needs the
 same put back:
@@ -55,11 +55,19 @@ same put back:
     python3 door.py            # (only the tests do this; see below)
 
 The block goes before the page's own `<body>`, so the question is read and
-asked before the engine that waits for it. What the page shows is Google's own
-widget, drawn inside that card, and Google's badge is kept visible beside it:
-the invisible kind of Google's reCAPTCHA has no puzzle to answer, so the badge
-and the card are what say a check is happening. The card goes away the moment
-the answer is good.
+asked before the engine that waits for it. **It happens in the background.**
+The invisible kind of reCAPTCHA answers on its own and shows nothing, so the
+card stays off the screen and the person on the page sees the page: the check
+is made, the answer is sent, and nobody is told about it. The one thing left on
+the screen is Google's own badge, kept visible, which is what says a check was
+made.
+
+The card comes out only when there is something to do: the checkbox kind of
+key draws a box that a person has to tick, and then the card appears with
+"Confirm that you are a person." on it. When the answer is good the card goes
+away — and a page whose session has already been let in does not wait for the
+answer at all: it connects and behaves at once, with the check running
+alongside it.
 
 **Every page asks.** The question is not asked once at the launcher and then
 forgotten: each page here puts it to the person looking at it, and each answer

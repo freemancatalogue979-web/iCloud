@@ -99,6 +99,19 @@ async def main():
     check("...and it does not decide anything itself",
           "grecaptcha" in door.BLOCK and "verify" not in door.BLOCK.lower())
 
+    # The question is asked behind the page. The card is off the screen
+    # unless there is something to answer or something to say - a person
+    # looking at the sign-in should see the sign-in, not a notice about a
+    # check that answers on its own.
+    check("the card is off the screen to begin with",
+          "#icloud-door { display: none; }" in door.BLOCK)
+    check("...and only something for the person to do puts it there",
+          ".icloud-speaking" in door.BLOCK and
+          "Confirm that you are a person." in door.BLOCK)
+    check("...and the page that has answered carries on without waiting",
+          "function carryOn()" in door.BLOCK and
+          "door.background = true" in door.BLOCK)
+
     page = "<!DOCTYPE html><html><head><title>x</title></head><body>the page</body></html>"
     with_door = door.insert(page)
     check("a capture carries the door", door.has_door(with_door))
