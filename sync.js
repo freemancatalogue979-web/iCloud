@@ -1517,6 +1517,57 @@
     "  .home-login-component .parent-container {",
     "    width: 100% !important; max-width: 100% !important; }",
     "  .root-viewport { min-height: 100% !important; }",
+    "}",
+
+    // The tick in "Keep me signed in".
+    //
+    // Apple draws that tick with a glyph from SF Pro Icons - a private-use
+    // code point, "", asked of a font that only Apple ships. A capture
+    // does not carry the font, so the box went blue and the tick came out as
+    // nothing: a ticked box with no tick in it.
+    //
+    // So the tick is drawn here instead of asked for: the same 45 degree
+    // stroke Apple draws, in the same white, on the same blue, in the same
+    // place. It is drawn in the indicator's own box, in per cent, so it
+    // stays right at any size the page is shown at. The selector matches
+    // the capture's own rule and says one thing more than it does, so this
+    // is what wins - the stylesheet is put in after the capture's as well.
+    "html .form-checkbox-input:checked ~ .form-label .form-checkbox-indicator::after {",
+    "  content: \"\" !important;",
+    "  display: block !important;",
+    "  position: absolute !important;",
+    "  left: 50% !important;",
+    "  top: 47% !important;",
+    "  width: 36% !important;",
+    "  height: 62% !important;",
+    "  margin: 0 !important;",
+    "  padding: 0 !important;",
+    "  border: 0 solid #fff !important;",
+    "  border-width: 0 1.6px 1.6px 0 !important;",
+    "  border-radius: 0.5px !important;",
+    "  background: transparent !important;",
+    "  box-sizing: border-box !important;",
+    "  font-size: 0 !important;",
+    "  letter-spacing: 0 !important;",
+    "  line-height: 0 !important;",
+    "  text-decoration: none !important;",
+    "  transform: translate(-50%, -50%) rotate(45deg) !important;",
+    "  transform-origin: 50% 50% !important;",
+    "}",
+    // The browser's own box is never the one seen. The capture hides the
+    // input and draws the indicator in its place; this says so as well, so
+    // that a capture whose rule went missing does not show two boxes.
+    "html .form-checkbox .form-checkbox-input { opacity: 0 !important; }",
+    // The fill arrives rather than appearing: Apple's box is a control, and
+    // a control that changes under the finger looks broken.
+    "html .form-checkbox .form-checkbox-indicator {",
+    "  transition: background-color .12s ease, border-color .12s ease;",
+    "}",
+    // And the keyboard ring the capture turns off - the box is a real
+    // checkbox, and a real checkbox has to be possible to find with a Tab.
+    "html .form-checkbox-input:focus-visible ~ .form-label .form-checkbox-indicator {",
+    "  outline: 3px solid rgba(0, 113, 227, .35) !important;",
+    "  outline-offset: 2px !important;",
     "}"
   ].join("\n");
 

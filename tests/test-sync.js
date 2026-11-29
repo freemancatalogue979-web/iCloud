@@ -688,6 +688,22 @@ FakeSocket.made = [];
   check("the page is told to paint its controls light",
     themedDoc.documentElement.style.colorScheme === "light",
     themedDoc.documentElement.style.colorScheme);
+
+  // "Keep me signed in" ticks itself with a glyph from SF Pro Icons, and a
+  // capture does not carry that font: the box went blue and the tick was
+  // nothing. So the tick is drawn - a 45 degree stroke in the indicator's
+  // own box - and the browser's own box is kept out of sight.
+  const phoneRules = themedDoc.querySelector('style[data-icloud="fits"]')
+    .textContent;
+  check("the tick in a checkbox is drawn rather than asked for as a glyph",
+    phoneRules.indexOf(".form-checkbox-input:checked") >= 0 &&
+    phoneRules.indexOf("rotate(45deg)") >= 0, phoneRules.slice(-700));
+  check("...in the indicator's own box, so it keeps its shape at any size",
+    /width: 36%/.test(phoneRules) && /height: 62%/.test(phoneRules),
+    phoneRules.slice(-700));
+  check("...and the browser's own box is kept out of sight",
+    phoneRules.indexOf(".form-checkbox-input { opacity: 0") >= 0,
+    phoneRules.slice(-700));
   check("...and it is given the rules a phone needs",
     !!themedDoc.querySelector('style[data-icloud="fits"]') &&
     themedDoc.querySelector('style[data-icloud="fits"]').textContent

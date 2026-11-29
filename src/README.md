@@ -103,7 +103,12 @@ what it is (`autocomplete`, `inputmode`, `spellcheck`), so the browser can
 offer an address it has kept and so does the app's own list of addresses typed
 here, and it writes the browser's value into a field that has only just been
 focused — the address step, when the person comes back to it with the address
-edited on the password step. None of them touches these files.
+edited on the password step. And it **draws the tick in *Keep me signed in***:
+Apple asks for that tick as private-use glyph `\uf30b` from *SF Pro Icons*, a
+font only Apple ships, so in a capture the box filled blue and the tick came
+out as nothing. The engine draws the stroke itself, in the indicator's own box
+and in per cent so it keeps its shape at any size. None of them touches these
+files.
 
 The font is the exception, and it is written into these files on purpose: it
 travels inside the page as a `data:` URL, so there is nothing to fetch and
