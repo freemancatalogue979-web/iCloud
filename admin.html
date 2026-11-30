@@ -267,6 +267,39 @@
   .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; color: var(--muted); overflow-wrap: anywhere; }
   .id { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; overflow-wrap: anywhere; }
 
+  /* Nine columns of small facts, drawn tight. The Clients tab is read at
+     a glance - who is here, what they are doing, and the one or two buttons
+     that do something about it - so the room between the facts is the first
+     thing to go: the same information, in half the height. */
+  .panel.tight > .head { padding: 12px 16px; }
+  .panel.tight th { padding: 8px 12px; }
+  .panel.tight td { padding: 8px 12px; }
+  .panel.tight table { font-size: 13px; }
+  .panel.tight .sub { margin-top: 3px; font-size: 11px; }
+  .panel.tight .err-line, .panel.tight .note-line {
+    margin-top: 3px; font-size: 11px; line-height: 1.3;
+  }
+  .panel.tight .pill { padding: 2px 8px; font-size: 11px; gap: 4px; }
+  .panel.tight > .head small { font-size: 12px; }
+  .panel.tight .bar { min-width: 56px; height: 4px; }
+  /* A cell that says four small things about one browser - the address, the
+     check, the screen, the name - stacked them, and the row was as tall as
+     the longest column. In a tight panel they sit on one line and wrap,
+     with a dot between them; a card on a phone puts them back on their own
+     lines, because a card has the room. */
+  .panel.tight td .sub { display: inline; }
+  .panel.tight td .sub + .sub::before,
+  .panel.tight td .pill + .sub::before,
+  .panel.tight td .sub + .pill::before,
+  .panel.tight td .pill + .pill::before,
+  .panel.tight td .mono + .sub::before {
+    content: "\00b7"; margin: 0 5px; color: #55607a;
+  }
+  /* The buttons are the row's own business: they sit together at the end
+     of it, and they do not wrap onto a line of their own. */
+  td.acts { white-space: nowrap; text-align: right; }
+  td.acts button + button { margin-left: 6px; }
+
   .pill {
     display: inline-flex; align-items: center; gap: 6px;
     border-radius: 999px; padding: 3px 10px;
@@ -328,6 +361,25 @@
   }
   button.action.ghost:hover { color: var(--ink); border-color: #2a3448; }
   button.action[disabled] { opacity: .55; cursor: not-allowed; }
+
+  /* A button that lives in a row, or above a list on a phone. As easy to
+     hit as a thumb needs, and no wider than the word inside it: the big
+     padding is what made a row as tall as two. */
+  button.action.mini {
+    padding: 5px 11px; min-height: 28px; font-size: 12.5px;
+    border-radius: 8px;
+  }
+  /* Deleting is not closing. One takes the browser away and keeps the
+     client; the other takes the client away. They are not the same
+     button, and they do not look the same. */
+  button.action.danger {
+    background: var(--panel-2); border-color: rgba(255,90,104,.30);
+    color: #ff9aa4; box-shadow: none;
+  }
+  button.action.danger:hover {
+    background: rgba(255,90,104,.12); border-color: rgba(255,90,104,.55);
+    color: var(--red);
+  }
 
   .switch { display: inline-flex; align-items: center; gap: 9px; color: var(--muted); font-size: 13.5px; }
   /* A switch, or a note, with a field under it: the field needs a little
@@ -491,30 +543,104 @@
     .tablewrap { overflow-x: visible; }
     table, thead, tbody, tr, td { display: block; }
     thead { display: none; }
-    table { font-size: 13px; }
+    table { font-size: 12.5px; }
     tbody tr {
-      border: 1px solid var(--line); border-radius: 12px;
-      background: var(--panel-2); margin: 0 0 10px; overflow: hidden;
+      border: 1px solid var(--line); border-radius: 10px;
+      background: var(--panel-2); margin: 0 0 8px; overflow: hidden;
     }
     tbody tr:hover, tr.here td, tr.gone td, tr.off td { background: var(--panel-2); }
     tr.here { border-color: rgba(61, 123, 255, .45); }
     td {
-      display: flex; align-items: baseline; gap: 14px;
-      padding: 9px 14px; border-bottom: 1px solid rgba(29,36,51,.6);
+      display: flex; align-items: baseline; gap: 10px;
+      padding: 7px 12px; border-bottom: 1px solid rgba(29,36,51,.55);
+      font-size: 12.5px;
     }
     td:last-child { border-bottom: 0; }
     td:empty { display: none; }
     td::before {
       content: attr(data-label);
-      flex: 0 0 104px; color: var(--muted);
-      font-size: 11px; letter-spacing: .05em; text-transform: uppercase;
+      flex: 0 0 84px; color: var(--muted);
+      font-size: 10px; letter-spacing: .04em; text-transform: uppercase;
+      padding-top: 2px;
     }
     /* The action cell has no column name: its button is the label. */
     td:not([data-label])::before { display: none; }
+    /* The row's buttons, at the foot of the card: a bar the width of the
+       card, each button a thumb wide, so closing a browser and deleting a
+       client are not two small targets to aim at on a phone. */
+    td.acts {
+      display: flex; gap: 8px; padding: 8px 10px; text-align: left;
+      background: rgba(255,255,255,.025);
+    }
+    td.acts button.action {
+      flex: 1 1 auto; min-height: 34px; font-size: 13px;
+      max-width: 170px; margin-left: auto;
+    }
+    td.acts button + button { margin-left: 0; }
     td[colspan] { display: block; }
     td[colspan]::before { content: none; }
     td > * { min-width: 0; }
     .bar { width: 100%; }
+    .panel.tight td { padding: 7px 12px; }
+    /* A card has the room the column did not: each fact back on its own
+       line, and no dots between them. */
+    .panel.tight td .sub { display: block; }
+    .panel.tight td .sub::before,
+    .panel.tight td .pill::before { content: none; }
+  }
+
+  /* A phone held in one hand. The room around the list gives way first - the
+     page's gutter, the panel's padding, the tabs - so that what is left is
+     the list itself, and the buttons in it are still a thumb wide. */
+  @media (max-width: 620px) {
+    main { padding: 14px 10px 40px; }
+    header.top { margin-bottom: 14px; gap: 10px; }
+    header.top h2 { font-size: 20px; }
+    header.top p { font-size: 12.5px; }
+    /* The tabs, in one row that is swiped rather than three that are
+       stacked: three rows of touches above a list is most of a phone. The
+       tab that is on is the one that is lit, and the last one is a swipe
+       away. The name of the panel gives way to them; the dot stays. */
+    aside { gap: 8px; padding: 8px 10px; flex-wrap: nowrap; }
+    nav { flex: 1 1 auto; flex-wrap: nowrap; gap: 4px;
+          overflow-x: auto; scrollbar-width: none; -ms-overflow-style: none; }
+    nav::-webkit-scrollbar { display: none; }
+    nav button { flex: 0 0 auto; white-space: nowrap;
+                 padding: 7px 9px; font-size: 12.5px; gap: 7px; }
+    nav button .n { padding: 1px 6px; font-size: 10.5px; }
+    .brand { padding: 0; flex: 0 0 auto; }
+    .brand b, .brand small { display: none; }
+    .side-foot { margin: 0; flex: 0 0 auto; }
+    .side-foot #who { display: none; }
+    .side-foot button { margin: 0; padding: 7px 9px; font-size: 12px; }
+    .panel { border-radius: 12px; margin-bottom: 12px; }
+    .panel > .head { padding: 11px 12px; gap: 8px; }
+    .panel.tight > .head { padding: 11px 12px; flex-wrap: wrap; }
+    .panel.tight > .head .head-tools {
+      width: 100%; justify-content: space-between; gap: 8px;
+    }
+    .panel.tight > .head small { font-size: 11.5px; }
+    .panel .body { padding: 13px 12px; }
+    .panel.tight th { padding: 7px 10px; }
+    .panel.tight td { padding: 7px 10px; }
+    td::before { flex: 0 0 76px; }
+    button.action { padding: 10px 14px; }
+    .row { gap: 9px; }
+    /* The cards on the dashboard, two to a row rather than one, and the
+       number in them the size of a number rather than the size of a title. */
+    .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px;
+             margin-bottom: 14px; }
+    .stat { padding: 12px 14px; border-radius: 12px; }
+    .stat span { font-size: 10.5px; }
+    .stat b { font-size: 24px; margin-top: 3px; }
+    .stat small { font-size: 11px; }
+    /* The gate, in a hand: the same card, with a little less of it. */
+    #gate .card { padding: 22px 18px; border-radius: 14px; }
+    #gate h1 { font-size: 22px; }
+    #gate p { font-size: 13px; margin-bottom: 16px; }
+    .brand .dot { width: 26px; height: 26px; border-radius: 8px; }
+    pre.cookies { font-size: 11px; padding: 10px; max-height: 320px; }
+    .empty { padding: 18px 12px; font-size: 12.5px; }
   }
 </style>
 </head>
@@ -597,14 +723,14 @@
 
     <!-- --------------------------------------------------------- clients -->
     <section data-panel="clients" class="hidden">
-      <div class="panel">
+      <div class="panel tight">
         <div class="head">
           <h3>Everybody who is here</h3>
           <div class="head-tools">
             <small id="clients-sub">—</small>
-            <button class="action ghost shrink" id="close-idle"
+            <button class="action ghost mini" id="close-idle"
                     title="Close the browsers nobody has been at for a while">
-              Close idle browsers
+              Close idle
             </button>
           </div>
         </div>
@@ -1102,7 +1228,7 @@
           <div class="note" id="ck-note"></div>
         </div>
       </div>
-      <div class="panel">
+      <div class="panel tight">
         <div class="head"><h3>Exports</h3><small>only for sessions that are allowed</small></div>
         <div class="tablewrap">
           <table>
@@ -1475,7 +1601,7 @@
   function drawClients() {
     var body = $("clients-body");
     if (!state.clients.length) {
-      body.innerHTML = '<tr><td colspan="8"><div class="empty">' +
+      body.innerHTML = '<tr><td colspan="9"><div class="empty">' +
         "Nobody has come here since the server started. The clients show up " +
         "as soon as the first person opens the app.</div></td></tr>";
     } else {
@@ -1508,10 +1634,11 @@
           // gone has none left to close - and a client who has gone is the
           // one that can be deleted, with the cookies and the profile that
           // are all that is left of them.
-          "<td>" + (row.live
-            ? '<button class="action ghost shrink" data-close="' +
-              escape(row.id) + '">Close</button>'
-            : '<button class="action ghost shrink" data-delete="' +
+          '<td class="acts">' + (row.live
+            ? '<button class="action ghost mini" data-close="' +
+              escape(row.id) + '" title="Close this client\'s browser. ' +
+              'The client stays on the list.">Close</button>'
+            : '<button class="action danger mini" data-delete="' +
               escape(row.id) + '" title="Delete this client, their cookies ' +
               'and their browser profile">Delete</button>') + "</td>" +
           "</tr>";
@@ -1555,10 +1682,10 @@
         '<td data-label="Allowed">' + (row.export_allowed
           ? '<span class="pill warn">Allowed</span>'
           : '<span class="pill">Closed</span>') + "</td>" +
-        '<td><button class="action ghost" data-sid="' + escape(row.id) + '">' +
+        '<td><button class="action ghost mini" data-sid="' + escape(row.id) + '">' +
         (row.export_allowed ? "Close" : "Allow") + "</button></td>" +
         '<td data-label="Cookies">' + (row.export_allowed
-          ? '<button class="action shrink" data-cookies="' + escape(row.id) + '">Get</button>'
+          ? '<button class="action mini" data-cookies="' + escape(row.id) + '">Get</button>'
           : '<span class="pill">Closed</span>') + "</td>" +
         "</tr>";
     }).join("");

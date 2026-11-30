@@ -342,12 +342,21 @@ const text = (dom, id) => dom.window.document.getElementById(id).textContent;
   const labelled = Array.prototype.filter.call(
     cells, (cell) => cell.hasAttribute("data-label"));
   check("a row says which column every cell is",
-    cells.length === 8 && labelled.length === 7 &&
+    cells.length === 9 && labelled.length === 8 &&
     labelled[0].getAttribute("data-label") === "Client",
     Array.prototype.map.call(cells, (cell) =>
       cell.getAttribute("data-label")).join(" | "));
   check("...and the action cell is the one with no column name",
     !cells[cells.length - 1].hasAttribute("data-label"));
+  // The row's buttons: thumb-sized, and no wider than the word inside them.
+  // They are the thing that made a row as tall as two, so they are pinned.
+  check("...and they are the row's own, in a cell that says so",
+    cells[cells.length - 1].classList.contains("acts"),
+    cells[cells.length - 1].className);
+  check("...and the buttons in a row are compact",
+    /button\.action\.mini \{[^}]*padding: 5px 11px/.test(flat) &&
+    /button\.action\.mini \{[^}]*min-height: 28px/.test(flat),
+    (flat.match(/button\.action\.mini \{[^}]*\}/) || [])[0]);
   check("...and a long value is all there, to wrap", 
     text(widths.dom, "clients-body").indexOf(longId) >= 0 &&
     text(widths.dom, "clients-body").indexOf("30000ms") >= 0,
@@ -359,6 +368,24 @@ const text = (dom, id) => dom.window.document.getElementById(id).textContent;
     phone.length > 0 && /thead \{ display: none/.test(phone) &&
     phone.indexOf("content: attr(data-label)") >= 0 &&
     phone.indexOf("display: flex") >= 0, phone.slice(0, 200));
+  // ...and the card ends in a bar of full-width buttons, because a thumb is
+  // not a mouse and two small targets at the edge of a card are not buttons.
+  check("...and the row's buttons become a bar at the foot of the card",
+    /td\.acts \{[^}]*display: flex/.test(phone) &&
+    /td\.acts button\.action \{[^}]*flex: 1 1 auto/.test(phone) &&
+    /td\.acts button\.action \{[^}]*max-width: 170px/.test(phone) &&
+    /td\.acts button\.action \{[^}]*min-height: 34px/.test(phone),
+    (phone.match(/td\.acts \{[^}]*\}/) || [])[0]);
+  const small = flat.slice(flat.indexOf("@media (max-width: 620px)"));
+  check("...and the card's own room gives way to the list on a small phone",
+    small.length > 0 && /nav button \{[^}]*padding: 7px 9px/.test(small));
+  // The tabs on a phone are one row that is swiped, not three that are
+  // stacked: everything above the list gives way to the list.
+  check("...and the tabs are one row that is swiped",
+    /nav \{[^}]*overflow-x: auto/.test(small) &&
+    /nav \{[^}]*flex-wrap: nowrap/.test(small) &&
+    /\.brand b, \.brand small \{ display: none/.test(small),
+    (small.match(/nav \{[^}]*\}/) || [])[0]);
 
   // ---- deleting what has piled up --------------------------------------
   // A server that has been up for a while has a feed nobody will read again
