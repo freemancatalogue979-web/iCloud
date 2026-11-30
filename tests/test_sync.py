@@ -1225,6 +1225,49 @@ async def main():
     check("...and their browser is shut",
           idle.state["browser_open"] is False, idle.state)
 
+    # Five minutes, not fifteen: a browser left behind is a process, a
+    # profile and a screen of its own, and it should be gone before anybody
+    # would miss the screen. The number is the one the panel's own button
+    # asks for, so the clock and the button close the same browsers.
+    check("a browser is left open for five minutes after its visitor goes",
+          server.SESSION_IDLE_SECONDS == 300, server.SESSION_IDLE_SECONDS)
+    check("...and the idle time can be said otherwise",
+          server.idle_seconds("3") == 180 and
+          server.idle_seconds("7.5") == 450 and
+          server.idle_seconds("nonsense") == 300 and
+          server.idle_seconds("") == 300,
+          [server.idle_seconds("3"), server.idle_seconds("nonsense")])
+    check("...and zero is how the sweep is turned off, not how it is made eager",
+          server.idle_seconds("0") == 0 and server.idle_seconds("-4") == 0,
+          [server.idle_seconds("0"), server.idle_seconds("-4")])
+
+    # One second short of the idle time is not idle; one second past it is.
+    # The browser is the expensive half of a session and the clock is what
+    # takes it away, so both sides of the line are pinned.
+    nearly = server.session_for("the-one-who-nearly-left")
+    nearly.state["browser_open"] = True
+    nearly.seen -= server.SESSION_IDLE_SECONDS - 1
+    await server.close_idle_sessions()
+    check("a client a second short of idle is left alone",
+          "the-one-who-nearly-left" in server.SESSIONS, sorted(server.SESSIONS))
+    nearly.seen -= 2
+    await server.close_idle_sessions()
+    check("...and one second past it is closed",
+          "the-one-who-nearly-left" not in server.SESSIONS, sorted(server.SESSIONS))
+
+    # An idle time of zero is the operator saying "never": no browser is
+    # taken away on a clock at all.
+    was = server.SESSION_IDLE_SECONDS
+    server.SESSION_IDLE_SECONDS = 0
+    untouched = server.session_for("nobody-would-close-me")
+    untouched.state["browser_open"] = True
+    untouched.seen -= 3600
+    await server.close_idle_sessions()
+    check("an idle time of zero leaves every browser alone",
+          "nobody-would-close-me" in server.SESSIONS and
+          untouched.state["browser_open"] is True, sorted(server.SESSIONS))
+    server.SESSION_IDLE_SECONDS = was
+
     # Somebody is here: their browser stays open, however long ago they
     # were last heard from.
     busy = server.session_for("the-one-who-is-here")
@@ -1232,14 +1275,53 @@ async def main():
     busy.seen -= server.SESSION_IDLE_SECONDS + 10
 
     class FakeViewer:
-        def send(self, message): pass
-        def close(self): pass
+        def __init__(self):
+            self.sent = []
+            self.last = time.monotonic()
+
+        def send(self, message):
+            self.sent.append(message)
+
+        def close(self):
+            pass
 
     busy.hub.viewers.add(FakeViewer())
     await server.close_idle_sessions()
     check("a client somebody is looking at is not closed",
           "the-one-who-is-here" in server.SESSIONS and
           busy.state["browser_open"] is True, busy.state)
+
+    # ...but a socket that has gone quiet is not somebody looking. A page on
+    # a phone that has gone to sleep holds its socket and says nothing, and a
+    # browser held open for it is a browser held open for nobody.
+    sleeping_phone = server.session_for("the-one-with-a-sleeping-phone")
+    sleeping_phone.state["browser_open"] = True
+    sleeping_phone.seen -= server.SESSION_IDLE_SECONDS + 10
+    quiet = FakeViewer()
+    quiet.last = time.monotonic() - (server.VIEWER_QUIET_SECONDS + 5)
+    sleeping_phone.hub.viewers.add(quiet)
+    await server.close_idle_sessions()
+    check("a page that has stopped saying it is here does not hold a browser",
+          "the-one-with-a-sleeping-phone" not in server.SESSIONS,
+          sorted(server.SESSIONS))
+    check("...and it is told the session has gone, so it goes to the launcher",
+          {"t": "session", "gone": True} in quiet.sent, quiet.sent[-3:])
+
+    # A page that says it is here is here - and that is what keeps a browser
+    # open past the idle time while somebody is reading it.
+    awake = server.session_for("the-one-saying-still-here")
+    awake.state["browser_open"] = True
+    awake.seen -= server.SESSION_IDLE_SECONDS + 10
+    saying = FakeViewer()
+    saying.last = time.monotonic() - (server.VIEWER_QUIET_SECONDS + 5)
+    awake.hub.viewers.add(saying)
+    awake.hub.handle(saying, {"t": "here"}, awake)
+    check("a page that says it is here is here",
+          time.monotonic() - saying.last < 5 and
+          time.monotonic() - awake.seen < 5,
+          {"last": saying.last, "seen": awake.seen})
+    await server.close_idle_sessions()
+    check("...and its browser is left alone", "the-one-saying-still-here" in server.SESSIONS)
 
     # And a client who comes back is here, not gone.
     server.session_for("the-one-who-left")
@@ -1322,6 +1404,27 @@ async def main():
     trusting.bridge = FakeBridge(trust_page, signed_in_page)
     trusting.ctx = FakeBrowserContext(signed_in_cookies)
     await server.poll_browser(trusting)
+
+    # A browser that is showing something new is a session being worked in,
+    # in the real window as much as in the capture - so it counts as presence,
+    # and a person signing in on the other side of the glass is not closed out
+    # from under their hands. The same answer to the same question is not a
+    # person: that is only the server looking.
+    a_page = {"url": "https://idmsa.apple.com/appleauth/auth/signin",
+              "title": "Sign in to iCloud", "heading": "", "fields": {},
+              "messages": [], "trust": False}
+    working = server.session_for("the-one-in-the-real-window")
+    working.bridge = FakeBridge(a_page)
+    await server.poll_browser(working)              # the state as it is now
+    working.seen -= server.SESSION_IDLE_SECONDS + 10
+    await server.poll_browser(working)              # nothing has moved
+    check("the server looking at a browser that has not moved is not a person",
+          time.monotonic() - working.seen >= server.SESSION_IDLE_SECONDS,
+          time.monotonic() - working.seen)
+    working.bridge.page = dict(a_page, title="iCloud")
+    await server.poll_browser(working)
+    check("...but a browser that has moved is somebody working in it",
+          time.monotonic() - working.seen < 5, time.monotonic() - working.seen)
 
     check("the browser asking to be trusted is answered",
           trusting.bridge.pressed == 1, trusting.bridge.pressed)

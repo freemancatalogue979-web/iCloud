@@ -542,6 +542,41 @@
     send({ t: "where" });
   }
 
+  /* "Still here."
+   *
+   * An open socket is not a person. A phone that has gone to sleep, a tab
+   * that was suspended, a laptop that was shut with the page on it: all of
+   * them keep their socket, and none of them is anybody being at the app -
+   * so the server would go on holding a browser for somebody who left hours
+   * ago.
+   *
+   * So the page says it is here, every twenty seconds while it is awake. The
+   * server takes a page that has stopped saying it as gone: the browser is
+   * closed after the idle time, and the page is told the session has gone.
+   *
+   * It is also what keeps the browser open while somebody reads a long page
+   * without touching it. The person is there; the page is talking.
+   *
+   * It is sent straight down the socket and never queued: a heartbeat that
+   * arrives late is not a heartbeat, and a disconnected page does not need
+   * to shout into a queue about being here.
+   */
+  function stillHere() {
+    if (!socket || socket.readyState !== OPEN) return;
+    try {
+      socket.send(JSON.stringify({ t: "here" }));
+    } catch (err) {
+      /* the socket is going away; the next one will say it */
+    }
+  }
+
+  setInterval(stillHere, 20000);
+  if (document.addEventListener) {
+    document.addEventListener("visibilitychange", function () {
+      if (document.visibilityState === "visible") stillHere();
+    });
+  }
+
   /* The door.
    *
    * A capture may carry the question at the door itself: the page asks it

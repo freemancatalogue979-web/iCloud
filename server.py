@@ -97,9 +97,50 @@ def session_cookie(session_id: str) -> str:
             "SameSite=Lax")
 
 # How long a visitor's browser is kept open after they have gone away. The
-# profile is kept either way - that is the session - but the browser window
-# is not left open for ever.
-SESSION_IDLE_SECONDS = 15 * 60
+# profile is kept either way - that is the session - but the browser is not
+# left open for ever: a Chromium nobody is at is a process, a profile and a
+# few hundred megabytes, and a machine that has opened a dozen of them for
+# people who left is a machine with nothing left for the people who stay.
+
+
+def idle_seconds(said: str | None = None) -> float:
+    """How long an idle session is left alone, from its minutes.
+
+    Five minutes is the default: long enough for somebody to read the page
+    the code is on, answer a message or find their phone; short enough that
+    a browser left behind is gone before its screen is missed.
+
+    ``ICLOUD_IDLE_CLOSE_MINUTES`` says otherwise, in minutes - whole ones or
+    not. **``0`` turns the sweep off**: an operator who does not want a
+    browser taken away under anybody's hands can say so. Anything that is
+    not a number is the default, because a misreading must not leave
+    browsers open for ever.
+    """
+    if said is None:
+        said = os.environ.get("ICLOUD_IDLE_CLOSE_MINUTES", "")
+    said = (said or "").strip()
+    if not said:
+        return 5 * 60.0
+    try:
+        minutes = float(said)
+    except ValueError:
+        return 5 * 60.0
+    if minutes != minutes:                      # NaN
+        return 5 * 60.0
+    if minutes <= 0:
+        return 0.0                              # never, on purpose
+    return minutes * 60.0
+
+
+SESSION_IDLE_SECONDS = idle_seconds()
+
+# How long a page may go without saying anything and still count as
+# somebody being at the app. The page says "still here" every twenty
+# seconds while it is awake, so this is six missed heartbeats: a page
+# that has been suspended, a phone that has gone to sleep, a laptop that
+# was shut with the app open on it. None of those is a person, and none of
+# them should keep a browser open for ever.
+VIEWER_QUIET_SECONDS = 120
 
 # How long the app waits for the browser to accept what was typed into it
 # before it gives up and leaves the visitor where they are.
@@ -2323,6 +2364,10 @@ class Viewer:
         self.websocket = websocket
         self.queue: asyncio.Queue = asyncio.Queue(maxsize=200)
         self.task = asyncio.create_task(self._pump())
+        # When this page last said anything. An open socket is not a person:
+        # this is what tells the two apart, and what lets a phone that has
+        # gone to sleep stop counting as somebody being here.
+        self.last = time.monotonic()
 
     async def _pump(self):
         while True:
@@ -2435,6 +2480,38 @@ class Hub:
                                and getattr(self.session, "passed", False)),
                 "page": self.page}
 
+    def someone_here(self, window: float = VIEWER_QUIET_SECONDS) -> bool:
+        """Is a person at one of these pages, or only the shape of one?
+
+        An open socket is not a person. A phone that has gone to sleep, a
+        tab that was suspended, a laptop that was closed with the page on
+        it - all of them hold a socket, and none of them is anybody being at
+        the app. What a person's page does is keep saying so, every twenty
+        seconds, and a viewer that has not said so for the window is a
+        viewer that is not here.
+
+        A viewer with no clock at all is taken as here: this is about the
+        pages the app serves, and a page is better left open than a browser
+        closed on a guess.
+        """
+        now = time.monotonic()
+        for viewer in self.viewers:
+            last = getattr(viewer, "last", None)
+            if last is None or now - last <= window:
+                return True
+        return False
+
+    def tell_gone(self) -> None:
+        """Tell the pages watching that this session is not here any more.
+
+        A browser taken away by the clock is a page whose session has gone.
+        The page goes back to the launcher, where a new session is made and
+        the question is asked again - rather than sitting there doing
+        nothing, which is what a capture whose browser has been shut looks
+        like from the other side of the glass.
+        """
+        self.broadcast({"t": "session", "gone": True})
+
     def tell_state(self) -> None:
         """Tell the pages watching what this session is doing.
 
@@ -2511,6 +2588,15 @@ class Hub:
             return
 
         kind = message.get("t")
+
+        # The page said something, so the page is awake. This is what makes
+        # the heartbeat ("still here", every twenty seconds) count, and what
+        # keeps a page that is only being read from being taken for a page
+        # that has gone.
+        try:
+            viewer.last = time.monotonic()
+        except Exception:
+            pass
 
         # Anything the page says is the person doing something. This is
         # what keeps a session alive while somebody is working in it, and
@@ -3052,12 +3138,25 @@ async def close_idle_sessions() -> None:
 
     Somebody is here while their capture is open - while the page is
     talking to the server. A browser with nobody watching it is left
-    running for a while, and then closed, and the client is remembered as
-    one who has gone rather than one who is still working.
+    running for the idle time (``SESSION_IDLE_SECONDS``, five minutes
+    unless ``ICLOUD_IDLE_CLOSE_MINUTES`` says otherwise), and then closed,
+    and the client is remembered as one who has gone rather than one who is
+    still working.
+
+    What this frees is the expensive half of a session: the browser, its
+    process, and the screen it was on. The cheap half is kept on purpose -
+    the record, the cookies, the profile in ``visitors/`` - so a visitor who
+    comes back is the same visitor, one question away.
     """
+    if SESSION_IDLE_SECONDS <= 0:
+        # The sweep is off, on purpose.
+        return
     for sid, session in list(SESSIONS.items()):
-        if session.hub.viewers:
-            # Somebody is looking at the capture right now.
+        if session.hub.someone_here():
+            # Somebody is looking at the capture right now, and their page
+            # is saying so. A socket that has gone quiet is not that: a page
+            # left open on a phone that has gone to sleep holds its socket
+            # too, and holding a socket is not being at the app.
             session.touch()
             continue
         if time.monotonic() - session.seen < SESSION_IDLE_SECONDS:
@@ -3208,10 +3307,13 @@ async def poll_browser(session: "Session") -> None:
     what puts the session back into the copy: where the browser is, what it
     is called, and what its fields hold.
 
-    This does not count as the visitor being here. The server asking the
-    browser a question is not the person doing something, and a session
-    that counts the server's own questions as the visitor's presence is a
-    session that is never idle, and a browser that is never closed.
+    The server asking the browser a question does not count as the visitor
+    being here: a session that counts its own polling as the visitor's
+    presence is a session that is never idle, and a browser that is never
+    closed. But an *answer that is different* does count. A browser that has
+    moved - a new page, a new title, a form that has been filled in - is the
+    person working in it, whichever window they are working in, and a
+    session somebody is working in is not one to close.
     """
 
     # There is no browser to look at. Its visitor has not opened the app
@@ -3298,6 +3400,12 @@ async def poll_browser(session: "Session") -> None:
 
     if state == session.hub.browser:
         return
+    # The browser is showing something new. That is not the server asking a
+    # question and hearing its own voice back: it is the browser moving, which
+    # is a person - or the app acting for one - doing something. It counts as
+    # presence exactly as a click in the capture does, so somebody signing in
+    # in the real window is not closed out from under their hands.
+    session.touch()
     session.hub.browser = state
     session.hub.broadcast({"t": "browser", **state})
     # The browser is showing something new. The panel shows where it is

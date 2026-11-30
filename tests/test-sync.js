@@ -1015,6 +1015,24 @@ FakeSocket.made = [];
     !!shutDoor.window.__icloudRefused,
     shutDoor.window.__icloudRefused);
 
+  // ---- "still here" -------------------------------------------------------
+  // The server closes a browser nobody is at, and an open socket is not a
+  // person: a phone that has gone to sleep holds one too. So the page says it
+  // is here every twenty seconds, straight down the socket - a heartbeat that
+  // waits in the queue of a disconnected page is not a heartbeat.
+  const beat = SYNC.slice(SYNC.indexOf("function stillHere()"));
+  const beatBody = beat.slice(0, beat.indexOf("setInterval"));
+  check("the page says it is here while it is awake",
+    SYNC.indexOf("setInterval(stillHere, 20000)") >= 0,
+    (SYNC.match(/setInterval\(stillHere[^)]*\)/) || [])[0]);
+  check("...straight down the socket, and never into the queue",
+    /socket\.readyState !== OPEN/.test(beatBody) &&
+    /socket\.send\(JSON\.stringify\(\{ t: "here" \}\)\)/.test(beatBody) &&
+    !/(^|[^.\w])send\(\{ t: "here" \}\)/.test(beatBody),
+    beatBody.slice(0, 240));
+  check("...and again the moment the page is looked at",
+    /visibilitychange/.test(beat) && /visibilityState === "visible"/.test(beat));
+
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);
 })().catch((err) => {

@@ -146,10 +146,40 @@ delete. Deleting asks before it does it.
 a question every half second, and that does not count as the visitor being
 here: a session that counts the server's own polling as the visitor's
 presence is a session that is never idle, and a browser that is never
-closed. What counts is the page talking to the server — a person typing, a
-person clicking, a page open — and a client with nobody watching is closed
-after the idle time and remembered as one who has gone. A client who comes
-back is here again, not gone.
+closed. But an *answer that is different* does count — a browser that has
+moved to another page, or whose form has been filled in, is a person
+working in it, whichever window they are working in.
+
+**And an open socket is not a person either.** A phone that has gone to
+sleep, a tab that was suspended, a laptop that was shut with the app open on
+it: all of them keep their line to the server, and none of them is anybody
+being at the app. So the page says **"still here"** every twenty seconds
+while it is awake (`{ t: "here" }`, straight down the socket — never queued,
+because a heartbeat that arrives late is not one). The server takes a page
+that has not said it for two minutes as gone, and stops counting it as
+somebody being here, even though its socket is still open.
+
+**The idle time is five minutes.** A browser nobody is at is a process, a
+profile and a screen of its own, and a machine that has opened a dozen of
+them for people who left has nothing left for the people who stay — so the
+server closes them on its own clock, five minutes after the last thing the
+page said. What it closes is the expensive half: the browser and its screen.
+The record, the cookies and the profile in `visitors/` stay, which is why a
+visitor who comes back is the *same* visitor, one question away.
+
+The page that was open is **told** its session has gone (`{ t: "session",
+gone: true }`) before the browser is taken away, so it goes back to the
+launcher — where a new session is made and the question is asked again —
+instead of sitting there as a capture whose browser is not there any more.
+It is the same message a page gets when the server has forgotten its
+session, and the same close the panel's **Close** button does:
+`close_client` in `admin.py` is the one place either happens.
+
+`ICLOUD_IDLE_CLOSE_MINUTES` says otherwise, in minutes, and **`0` turns the
+sweep off** for an operator who would rather no browser were taken away on a
+clock at all. The panel's **Close idle** button asks the server for the same
+five minutes, through the same `close_client`, so the clock and the button
+always close the same browsers.
 
 **Closing a browser, by hand.** The idle time closes browsers nobody has been
 at, on its own clock — but an operator should not have to wait for a clock, so

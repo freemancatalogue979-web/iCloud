@@ -784,6 +784,16 @@ async def close_client(sid: str) -> bool:
         except Exception:
             pass
 
+    # The pages watching are told before the browser is taken away: a page
+    # left open on a phone that has been asleep wakes up to a browser that is
+    # not there, and it should wake up to the launcher instead - where a new
+    # session is made and the question is asked again - rather than to a
+    # capture that does nothing at all.
+    try:
+        session.hub.tell_gone()
+    except Exception:
+        pass
+
     try:
         await session.close()
     except Exception:
