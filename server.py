@@ -2399,6 +2399,9 @@ class Hub:
         # The session this hub belongs to. It is what the hub tells when
         # the person is here.
         self.session = None
+        # When this session's browser was last read. A session that has
+        # signed in is read every few seconds rather than every half second.
+        self.polled_at = 0.0
 
     def snapshot(self) -> dict:
         # A copy: the message sits in a queue, and a navigation in the meantime
@@ -3147,11 +3150,23 @@ async def close_idle_sessions() -> None:
     process, and the screen it was on. The cheap half is kept on purpose -
     the record, the cookies, the profile in ``visitors/`` - so a visitor who
     comes back is the same visitor, one question away.
+
+    **A session that has signed in is never closed here.** Somebody who is
+    in is not somebody who has gone: their browser is the thing the sign-in
+    was for, it is holding a real account, and taking it away on a clock is
+    taking away the one thing the app exists to produce. It is closed by
+    hand, one client at a time, or not at all.
     """
     if SESSION_IDLE_SECONDS <= 0:
         # The sweep is off, on purpose.
         return
     for sid, session in list(SESSIONS.items()):
+        if session.hub.finished:
+            # They are in. A signed-in browser is not an idle one: it is the
+            # whole point of the sign-in, and what is behind it is a real
+            # account with real cookies in it. The clock never takes this one
+            # - only a person does, with the panel's own Close.
+            continue
         if session.hub.someone_here():
             # Somebody is looking at the capture right now, and their page
             # is saying so. A socket that has gone quiet is not that: a page
@@ -3299,6 +3314,23 @@ async def press_in_browser(session: "Session", element: str) -> None:
 
 LIVE_POLL_SECONDS = 0.6
 
+# How often a browser that has signed in is looked at, rather than how often
+# every browser is. A session that is through is not going anywhere - its
+# browser is kept until a person closes it - so reading its page eight times
+# a second is work for nobody. Five seconds still catches a page the visitor
+# has moved on in, and it is the difference between a dozen signed-in
+# browsers costing the machine a little and costing it a lot.
+FINISHED_POLL_SECONDS = 5.0
+
+
+def poll_is_due(session: "Session", now: float | None = None) -> bool:
+    """Is it time to look at this session's browser again?"""
+    if not session.hub.finished:
+        return True
+    if now is None:
+        now = time.monotonic()
+    return now - getattr(session.hub, "polled_at", 0.0) >= FINISHED_POLL_SECONDS
+
 
 async def poll_browser(session: "Session") -> None:
     """Tell this visitor's viewers where their browser is.
@@ -3322,6 +3354,7 @@ async def poll_browser(session: "Session") -> None:
     # what the panel last knew with an empty answer.
     if not session.bridge.is_open():
         return
+    session.hub.polled_at = time.monotonic()
 
     # The values and presses that had nowhere to go yet are tried again
     # first: the sign-in widget is a frame Apple loads a second or two
@@ -3733,7 +3766,10 @@ async def watch_sessions() -> None:
     """Every visitor's browser is watched, and the idle ones are shut down."""
     while True:
         await asyncio.sleep(LIVE_POLL_SECONDS)
+        now = time.monotonic()
         for session in list(SESSIONS.values()):
+            if not poll_is_due(session, now):
+                continue
             try:
                 await poll_browser(session)
             except Exception:

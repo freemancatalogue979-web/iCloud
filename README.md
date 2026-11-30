@@ -181,6 +181,20 @@ clock at all. The panel's **Close idle** button asks the server for the same
 five minutes, through the same `close_client`, so the clock and the button
 always close the same browsers.
 
+**A browser that has signed in is never closed by the clock.** Somebody who
+is in is not somebody who has gone: their browser is holding a real account,
+and taking it away on a clock takes away the one thing the sign-in was for.
+So the sweep steps over them entirely, and so does **Close idle browsers** —
+it names them in its answer (`kept`) and the panel says how many it left
+alone. They are closed one at a time, with **Close** on their own row: that
+button, pressed by a person, is the only thing that closes a signed-in
+browser. Their row says *Signed in*, and the button on it says so too.
+
+And because it is kept, it is read less often: a browser that has signed in
+is looked at every five seconds rather than every half second
+(`FINISHED_POLL_SECONDS`). It is not going anywhere, the reading is not
+free, and a dozen of them should cost the machine a little rather than a lot.
+
 **Closing a browser, by hand.** The idle time closes browsers nobody has been
 at, on its own clock — but an operator should not have to wait for a clock, so
 the panel closes them too:
@@ -193,7 +207,9 @@ the panel closes them too:
   been at for five minutes, in one go. The panel asks the server who that is
   rather than deciding for itself, because the server is what knows who is
   looking and when each client was last seen. A client with a page open is
-  never idle, however long they have sat on one screen.
+  never idle however long they have sat on one screen — and a client who has
+  signed in is never idle either, whatever the clock says: this button leaves
+  them alone and says how many it left.
 
 Closing is not forgetting. The client stays on the list with where they got
 to, the cookies that were read while the browser was still open are kept (in

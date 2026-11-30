@@ -1743,6 +1743,12 @@ def build_router() -> APIRouter:
         for the number of seconds asked for is closed, browser or no
         browser: a session whose browser never opened is a session that
         should not be left lying about either.
+
+        **A client who has signed in is not one of them.** They are in, and
+        their browser is holding a real account - so it is not taken away in
+        a sweep, not even this one: it is closed one at a time, by hand, and
+        the answer says which were left alone (``kept``) so that the panel
+        can say so too.
         """
         store = STORE
         if not _authed(request, store):
@@ -1755,14 +1761,20 @@ def build_router() -> APIRouter:
         idle = max(0.0, idle)
 
         closed = []
+        kept = []
         for sid, session in list(MANAGER.items()):
-            if session.hub.viewers:
+            idle_enough = (not session.hub.viewers
+                           and time.monotonic() - session.seen >= idle)
+            if session.hub.finished:
+                if idle_enough:
+                    kept.append(sid)
                 continue
-            if time.monotonic() - session.seen < idle:
+            if not idle_enough:
                 continue
             if await close_client(sid):
                 closed.append(sid)
-        return {"ok": True, "closed": closed, "idle_seconds": idle}
+        return {"ok": True, "closed": closed, "kept": kept,
+                "idle_seconds": idle}
 
     @router.post("/api/clients/{sid}/close")
     async def close_one(sid: str, request: Request):

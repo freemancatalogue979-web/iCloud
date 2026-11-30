@@ -1323,6 +1323,40 @@ async def main():
     await server.close_idle_sessions()
     check("...and its browser is left alone", "the-one-saying-still-here" in server.SESSIONS)
 
+    # A client who has signed in is never closed by the clock. Their browser
+    # is holding a real account - the one thing the sign-in was for - and a
+    # sweep that took it away after five quiet minutes would be taking away
+    # the whole point. It is closed by hand, one client at a time, or not at
+    # all.
+    signed_in = server.session_for("the-one-who-signed-in")
+    signed_in.state["browser_open"] = True
+    signed_in.hub.finished = True
+    signed_in.seen -= server.SESSION_IDLE_SECONDS + 600
+    await server.close_idle_sessions()
+    check("a client who has signed in is not closed by the clock",
+          "the-one-who-signed-in" in server.SESSIONS and
+          signed_in.state["browser_open"] is True, sorted(server.SESSIONS))
+    check("...and they are not remembered as gone",
+          "the-one-who-signed-in" not in server.GONE, sorted(server.GONE))
+
+    # ...and a person can still close it, which is the only thing that can.
+    # A browser that is kept is read less often, too: eight times a second is
+    # work for nobody once the page is not going anywhere.
+    now = time.monotonic()
+    signed_in.hub.polled_at = now
+    check("a browser that has signed in is not read eight times a second",
+          server.poll_is_due(signed_in, now) is False and
+          server.poll_is_due(signed_in, now + server.FINISHED_POLL_SECONDS + 0.1),
+          server.FINISHED_POLL_SECONDS)
+    signing = server.session_for("the-one-still-signing-in")
+    check("...while one that has not is read every time",
+          server.poll_is_due(signing, now) is True)
+
+    await admin.close_client("the-one-who-signed-in")
+    check("...but a person can still close it",
+          "the-one-who-signed-in" not in server.SESSIONS and
+          "the-one-who-signed-in" in server.GONE, sorted(server.GONE))
+
     # And a client who comes back is here, not gone.
     server.session_for("the-one-who-left")
     check("a client who comes back is here, not gone",
@@ -1470,9 +1504,14 @@ async def main():
           watching.sent)
     trusting.hub.viewers.discard(watching)
 
-    # And when they go, the record of them holds the cookies.
+    # And when they go, the record of them holds the cookies. They are not
+    # taken away by the clock - a signed-in browser never is - so they are
+    # closed by hand, which is the one way a signed-in browser goes.
     trusting.seen -= server.SESSION_IDLE_SECONDS + 10
     await server.close_idle_sessions()
+    check("the clock leaves a browser that has signed in where it is",
+          "the-one-who-trusts" in server.SESSIONS, sorted(server.SESSIONS))
+    await admin.close_client("the-one-who-trusts")
     check("a client who signed in keeps their cookies when they go",
           [c["name"] for c in server.GONE["the-one-who-trusts"].get("cookies", [])]
           == ["X-APPLE-WEBAUTH-TOKEN"], server.GONE.get("the-one-who-trusts"))

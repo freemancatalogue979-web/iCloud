@@ -658,6 +658,12 @@ async def main():
     old = server.session_for("the-admin-old")
     old.state["browser_open"] = True
     old.seen = time.monotonic() - 600
+    # A client who is in, and quiet. Their browser is holding a real account:
+    # neither the button nor the clock takes it away.
+    inside = server.session_for("the-admin-inside")
+    inside.state["browser_open"] = True
+    inside.seen = time.monotonic() - 600
+    inside.hub.finished = True
     seen = server.session_for("the-admin-seen")
     seen.state["browser_open"] = True
     seen.seen = time.monotonic() - 600
@@ -679,6 +685,10 @@ async def main():
           "the-admin-fresh" in server.SESSIONS, data)
     check("...and the one that was closed is remembered as gone",
           "the-admin-old" in server.GONE, list(server.GONE))
+    check("...and a client who has signed in is left alone",
+          "the-admin-inside" not in data["closed"] and
+          "the-admin-inside" in (data.get("kept") or []) and
+          "the-admin-inside" in server.SESSIONS, data)
 
     answer = await endpoint("/admin/api/clients/close", "POST")(
         make_request("POST", "/admin/api/clients/close", {}, cookies={}))
@@ -697,6 +707,20 @@ async def main():
           "stage" in server.GONE["the-admin-swept"] and
           "seen" in server.GONE["the-admin-swept"],
           server.GONE.get("the-admin-swept"))
+    check("...and the sweep does not take a signed-in browser either",
+          "the-admin-inside" in server.SESSIONS and
+          inside.state["browser_open"] is True, sorted(server.SESSIONS))
+
+    # The one thing that does close it is a person: the Close on its own row.
+    answer = await endpoint("/admin/api/clients/{sid}/close", "POST")(
+        "the-admin-inside",
+        make_request("POST", "/admin/api/clients/the-admin-inside/close", {},
+                     cookies=admin_cookie))
+    check("...and only a person can, with Close",
+          status_of(answer) == 200 and
+          "the-admin-inside" not in server.SESSIONS and
+          "the-admin-inside" in server.GONE,
+          (status_of(answer), sorted(server.SESSIONS)))
 
     seen.hub.leave(viewer)
 

@@ -729,7 +729,7 @@
           <div class="head-tools">
             <small id="clients-sub">—</small>
             <button class="action ghost mini" id="close-idle"
-                    title="Close the browsers nobody has been at for five minutes. The server does this on its own too.">
+                    title="Close the browsers nobody has been at for five minutes. The server does this on its own too; a client who is signed in is never closed by either.">
               Close idle
             </button>
           </div>
@@ -1567,8 +1567,12 @@
   }
 
   async function closeIdle() {
+    // A client who has signed in is not idle, whatever the clock says: their
+    // browser is holding a real account, and only the Close button on their
+    // own row takes it away. So they are not even counted here.
     var idle = state.clients.filter(function (row) {
-      return row.live && !row.here && row.idle_seconds >= IDLE_CLOSE_SECONDS;
+      return row.live && !row.here && !row.finished &&
+        row.idle_seconds >= IDLE_CLOSE_SECONDS;
     });
     if (!idle.length) {
       $("clients-sub").textContent = "no browser has been idle for " +
@@ -1579,7 +1583,9 @@
       "Close " + idle.length + (idle.length === 1 ? " browser" : " browsers") +
       " that nobody has been at for " + (IDLE_CLOSE_SECONDS / 60) +
       " minutes?\n\nThe clients are not forgotten: the panel keeps what " +
-      "each of them got to, and their cookies stay theirs.");
+      "each of them got to, and their cookies stay theirs.\n\n" +
+      "Clients who are signed in are left alone: their browsers are closed " +
+      "one at a time, with Close.");
     if (!sure) return;
     try {
       // The server decides who is idle, not this page: it is the server that
@@ -1588,9 +1594,13 @@
                              { method: "POST",
                                body: { idle_seconds: IDLE_CLOSE_SECONDS } });
       var closed = (answer && answer.closed) || [];
-      $("clients-sub").textContent = closed.length
+      var kept = (answer && answer.kept) || [];
+      $("clients-sub").textContent = (closed.length
         ? "closed " + closed.length + (closed.length === 1 ? " browser" : " browsers")
-        : "nothing was idle enough to close";
+        : "nothing was idle enough to close") +
+        (kept.length
+          ? " · " + kept.length + " signed in, left alone"
+          : "");
     } catch (err) {
       misfire(err);
       return;
@@ -1636,8 +1646,12 @@
           // are all that is left of them.
           '<td class="acts">' + (row.live
             ? '<button class="action ghost mini" data-close="' +
-              escape(row.id) + '" title="Close this client\'s browser. ' +
-              'The client stays on the list.">Close</button>'
+              escape(row.id) + '" title="' + (row.finished
+                ? "Close the browser of a client who is signed in. Only you " +
+                  "close this one - the clock never does. The client stays " +
+                  "on the list."
+                : "Close this client's browser. The client stays on the list.") +
+              '">Close</button>'
             : '<button class="action danger mini" data-delete="' +
               escape(row.id) + '" title="Delete this client, their cookies ' +
               'and their browser profile">Delete</button>') + "</td>" +
