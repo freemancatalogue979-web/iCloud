@@ -169,7 +169,31 @@ GET /challenge/state?sid=…        ← is this session answered for?
   one uncertain score. A stranger who has not been through the door still
   gets `/start`, which is the real gate.
 
-### c. The door on its own — a page instead of a capture
+### c. A link that only a person follows
+
+The panel's **Redirects** room turns an address into a link of this server's
+own (`/r/<token>`). Behind the link is a blank page (`redirects.py`) carrying
+the same question: the same provider, the same site key, the same action, the
+same hostname allow-list and score, checked by the same `check_person`.
+
+- **The address is not in the page.** Not in the HTML, not in a script, not
+  in a header. The server answers with the address — `{ ok: true, go: … }` —
+  only when the answer is a person's, and a refusal carries no address at
+  all, so a bot has nothing to read even with a browser engine.
+- **A refusal says nothing.** No "you failed", no hint, no alternative. The
+  page stays blank, which is the same thing it looked like before.
+- **Every visit is asked again**, and counted: visits by people and refusals
+  separately, so a link being tried and not followed is visible in the panel.
+  Refusals are counted in memory and written down every few, so a bot cannot
+  turn the store into a disk benchmark.
+- **The token is 16 characters of `secrets`** and is validated before it
+  touches the store. Deleting a link makes the next click a 404 with an empty
+  body.
+- **No keys, no question.** With nothing configured the link redirects
+  everybody — the room says so, and it is the same rule as everywhere else:
+  the question is only asked when there is one to ask.
+
+### d. The door on its own — a page instead of a capture
 
 A capture asked for before the question has been answered is **not given
 out**. What is given out instead is `door.page()` — the same block, on a
@@ -377,6 +401,10 @@ So that nobody is surprised later:
   a link to a browser, it does not prove who somebody is.
 - **A capture's *content* is public the moment it is served.** The door
   decides *who* gets the page; it is not a watermark or DRM inside it.
+- **A link is as good as the question in front of it.** With no keys the
+  links redirect everybody, and a person who has solved the question can
+  share the address they land on — the link protects the *handing over*, not
+  the destination's own secrecy.
 - **The panel has one secret and no second factor.** Treat the port it is
   on as private, or put it behind Cloudflare Access.
 - **Scores are a judgement, not a fact.** reCAPTCHA's 0.5 threshold lets

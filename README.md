@@ -395,6 +395,48 @@ host, and a project that is not this one.
 in every capture; `python3 door.py --check` says whether one is stale and
 exits non-zero if it is, writing nothing.
 
+## Links that only a person follows
+
+The panel has a room for links. An address goes in, **Generate link** gives
+back something of this server's own:
+
+```
+https://your-host/r/2GHBc-_QWrXF3j3M
+```
+
+That link can be given to anybody. A person who opens it sees a blank white
+page for a moment and is then taken to the address it was made from. A bot
+that opens it sees the same blank page and stays on it: the address is not
+in the page at all — not in the HTML, not in a script, not in a header — so
+there is nothing to scrape without answering the question, and the answer to
+a bad question carries no address either.
+
+**The question is the app's own question.** The page asks whatever the
+reCAPTCHA or Turnstile tab has the keys for, with the same action name, the
+same hostname allow-list and the same score; the answer is checked by the
+same `check_person` that the door uses. A key changed in the panel is live on
+the next click, and a link is exactly as hard to follow as the app is to
+open. The invisible kind asks nothing of the visitor; the checkbox kind draws
+its box in the middle of the page, because it is the one thing that has to be
+looked at.
+
+**Every visit is asked again, and counted.** The panel's **Links** table says
+how many visits were a person (**People**) and how many were refused
+(**Bots**), when the link was made and when it was last followed. A refusal
+is counted, and written down every few: a bot that hammers a link a thousand
+times a minute is a bot, not a disk. Deleting a link stops it at once — the
+next click gets a 404 with nothing in it.
+
+**A link is a token.** Sixteen characters of `secrets`, in the panel's own
+store (`admin.json`, under `redirects`), so links survive a restart and none
+of them can be guessed. A token is not a session and not a door: nothing is
+opened by following a link, nothing is remembered, and the address is handed
+over once, to one answer that has been checked.
+
+**With no keys set there is no question, and the link simply redirects** —
+the panel says so in the room, because a link is only as good as the question
+in front of it.
+
 ## The panel's rooms
 
 ### Proxy
@@ -1618,6 +1660,8 @@ the project virtualenv by itself.
 - `proxy.env.example` — every setting for the above, with the reasons
 - `proxy_check.py` — asks the proxy who it is and where it leaves from,
   without opening a browser: `python proxy_check.py de`
+- `redirects.py` — the links only a person follows: the blank page
+  behind one, the token, and the counts of who followed it and who tried
 - `tests/` — the suites above
 - `docs/SECURITY.md` — the door wired end to end: every layer, every
   check, and the honest limits of each

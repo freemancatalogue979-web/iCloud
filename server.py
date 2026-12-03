@@ -48,6 +48,7 @@ import identity as identity_module
 import live
 import proxy_pool
 import recaptcha
+import redirects
 import sessions
 import standalone
 import stealth
@@ -1007,6 +1008,75 @@ async def challenge_pass(request: Request):
                          else "the pass is not good any more",
                          "session": said.get("session", "")},
                         headers=NO_STORE)
+
+
+# --------------------------------------------------------------------------
+# A link that only a person follows
+# --------------------------------------------------------------------------
+#
+# The panel makes a link out of an address. The page behind it is blank, and
+# the address is not in it: the page asks the question the app already asks
+# at its door, and the server answers with the address only when the answer
+# is a person's. A bot gets a blank page, and is told nothing about it.
+#
+# The links themselves live in the panel's store (redirects.py), so they
+# survive a restart and can be deleted from the panel.
+
+
+@app.get("/r/{token}/check")
+async def redirect_check(token: str, request: Request):
+    """Was that a person? Then here is where the link goes.
+
+    The answer travels in the same header the door uses, and it is checked by
+    the same function: the keys, the hosts, the score and the action are the
+    panel's, so a link is exactly as hard to follow as the app is to open.
+
+    A refusal says nothing about the address. It says that the answer was not
+    good - which is for the operator's log and the page's own retry - and it
+    carries no ``go`` at all.
+    """
+    link = redirects.get(admin.STORE, token)
+    if link is None:
+        return JSONResponse({"ok": False, "said": "no such link"},
+                            status_code=404, headers=NO_STORE)
+
+    good = await check_person(request)
+    allowed = bool(good.get("ok"))
+    redirects.note_use(admin.STORE, token, allowed)
+
+    if allowed:
+        log(f"link {token}: a person, sent on")
+        return JSONResponse({"ok": True, "go": link["target"]},
+                            headers=NO_STORE)
+
+    log(f"link {token}: refused - {good.get('reason') or 'not a person'}")
+    answer = {"ok": False,
+              "said": good.get("said") or "the answer was not good"}
+    if good.get("retry"):
+        answer["retry"] = True
+    return JSONResponse(answer, headers=NO_STORE)
+
+
+@app.get("/r/{token}")
+async def redirect_link(token: str, request: Request):
+    """The blank page behind a link - and never the address itself.
+
+    With no question being asked there is nothing to gate the link with, so
+    it does what it says and redirects. That is said out loud in the panel: a
+    link is only as good as the question, and a machine with no keys has no
+    question.
+    """
+    link = redirects.get(admin.STORE, token)
+    if link is None:
+        return HTMLResponse(redirects.gone_page(), status_code=404,
+                            headers=NO_STORE)
+
+    said = challenge_settings()
+    if not said["asked"]:
+        return RedirectResponse(link["target"], status_code=302,
+                                headers=NO_STORE)
+
+    return HTMLResponse(redirects.page(token, said), headers=NO_STORE)
 
 
 # The cookie the browser's own name for itself travels in. The server only

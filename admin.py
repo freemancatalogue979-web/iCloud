@@ -42,6 +42,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 import sessions
 import proxy_pool
 import recaptcha as recaptcha_module
+import redirects as redirects_module
 import standalone
 import turnstile as turnstile_module
 
@@ -99,6 +100,9 @@ def _empty() -> dict:
         "telegram": {"token": "", "chat_id": "", "enabled": True},
         # The sessions whose cookies may be exported, said by name.
         "exports": {},
+        # The links that only a person follows: a token, an address, and the
+        # count of who followed it and who tried.
+        "redirects": {},
     }
 
 
@@ -1793,6 +1797,51 @@ def build_router() -> APIRouter:
                         or getattr(session, "ctx", None) is not None)
         await close_client(sid)
         return {"ok": True, "closed": True, "session": sid, "browser": was_open}
+
+    # -- the links that only a person follows ------------------------------
+    #
+    # A link is a token in the panel's store, and the page behind it is in
+    # redirects.py. What the panel can do is make one, look at the ones there
+    # are, and delete one. Nothing here can re-aim a link that already exists:
+    # a link whose address can be changed under it is a link whose history
+    # cannot be trusted, so it is deleted and another is made.
+
+    @router.get("/api/redirects")
+    async def redirects_list(request: Request):
+        """Every link, and whether there is a question to put in front of it."""
+        store = STORE
+        if not _authed(request, store):
+            return _denied("the admin's secret is needed")
+        asked = bool(recaptcha_module.settings(store).get("asked")
+                     or turnstile_module.settings(store).get("asked"))
+        return {"ok": True, "links": redirects_module.links(store),
+                "asked": asked}
+
+    @router.post("/api/redirects")
+    async def redirects_make(request: Request):
+        """Make a link out of an address. The address is the operator's."""
+        store = STORE
+        if not _authed(request, store):
+            return _denied("the admin's secret is needed")
+        body = await _body(request)
+        try:
+            link = redirects_module.create(store, body.get("target"),
+                                           body.get("label") or "")
+        except ValueError as exc:
+            # A bad address is the operator's mistake, and it is said plainly
+            # rather than being made into a link that goes nowhere.
+            return _denied(str(exc), status=400)
+        return {"ok": True, "link": link}
+
+    @router.delete("/api/redirects/{token}")
+    async def redirects_forget(token: str, request: Request):
+        """Delete a link. A deleted link leads nowhere at all."""
+        store = STORE
+        if not _authed(request, store):
+            return _denied("the admin's secret is needed")
+        if not redirects_module.forget(store, token):
+            return _denied("there is no such link", status=404)
+        return {"ok": True, "removed": token}
 
     @router.post("/api/events/clear")
     async def events_clear(request: Request):

@@ -87,6 +87,27 @@ function open({ signedIn = true, missingSecret = false } = {}) {
             ? answer({ revision: 0, clients: [], events: [], counts: {} }, 200)
             : answer({ error: "the admin's secret is needed" }, 403);
         }
+        if (where === "/admin/api/redirects") {
+          if ((asked.method || "GET") === "POST") {
+            const sent = JSON.parse(asked.body || "{}");
+            if (!/^https?:\/\//.test(String(sent.target || ""))) {
+              return answer({ error: "the address has to be an http:// or https:// address" }, 400);
+            }
+            return answer({ ok: true, link: {
+              token: "abcdefghijklmnop", path: "/r/abcdefghijklmnop",
+              target: sent.target, label: sent.label || "",
+              created: 1700000000, uses: 0, refused: 0, last: 0,
+            } }, 200);
+          }
+          return answer({ ok: true, asked: true, links: [
+            { token: "ponmlkjihgfedcba", path: "/r/ponmlkjihgfedcba",
+              target: "https://example.com/one", label: "one",
+              created: 1700000000, uses: 12, refused: 3, last: 1700000500 },
+            { token: "abcdefghijklmnop", path: "/r/abcdefghijklmnop",
+              target: "https://example.com/two", label: "two",
+              created: 1700000100, uses: 0, refused: 9, last: 0 },
+          ] }, 200);
+        }
         return answer({}, 200);
       };
       window.WebSocket = function (url) {
@@ -468,6 +489,57 @@ const text = (dom, id) => dom.window.document.getElementById(id).textContent;
     text(bare.dom, "gate-err"));
   check("...and still does not subscribe", bare.sockets.length === 0,
     bare.sockets.length);
+
+  // ---- the links that only a person follow ------------------------------
+  // A link is made here, copied, and its count read: the page itself is not
+  // this panel's business, and the address is not in it.
+  const links = open({ signedIn: true });
+  await sleep(120);
+  links.sockets[0].onopen();
+  await sleep(20);
+  links.dom.window.document.querySelector('nav button[data-tab="redirects"]').click();
+  await sleep(40);
+
+  const linkDoc = links.dom.window.document;
+  check("the panel has a room for links",
+    !linkDoc.querySelector('[data-panel="redirects"]').classList.contains("hidden"));
+  const linkRows = linkDoc.querySelectorAll("#rd-body tr");
+  check("...and it lists the links there are", linkRows.length === 2,
+    linkRows.length);
+  check("...with the people who followed them and the bots that did not",
+    text(links.dom, "rd-body").includes("https://example.com/one") &&
+    linkDoc.querySelectorAll('#rd-body tr:first-child td[data-label="People"]')[0]
+      .textContent.trim() === "12" &&
+    linkDoc.querySelectorAll('#rd-body tr:first-child td[data-label="Bots"]')[0]
+      .textContent.trim() === "3",
+    text(links.dom, "rd-body").slice(0, 200));
+  check("...and the count on the tab", text(links.dom, "n-redirects") === "2",
+    text(links.dom, "n-redirects"));
+
+  // Nothing is made without an address to make it out of.
+  const before = links.calls.filter((call) => call.method === "POST").length;
+  linkDoc.getElementById("rd-target").value = "";
+  linkDoc.getElementById("rd-make").click();
+  await sleep(20);
+  check("a link is not made out of nothing",
+    links.calls.filter((call) => call.method === "POST").length === before &&
+    text(links.dom, "rd-note").toLowerCase().includes("no address"),
+    text(links.dom, "rd-note"));
+
+  linkDoc.getElementById("rd-target").value = "https://example.com/three";
+  linkDoc.getElementById("rd-label").value = "three";
+  linkDoc.getElementById("rd-make").click();
+  await sleep(30);
+  const posted = links.calls.filter((call) => call.method === "POST").pop();
+  check("the address is what is sent to be made into a link",
+    posted && JSON.parse(posted.body).target === "https://example.com/three",
+    posted);
+  check("...and the link comes back whole, on this machine's own address",
+    linkDoc.getElementById("rd-result").value ===
+      "http://localhost:9002/r/abcdefghijklmnop",
+    linkDoc.getElementById("rd-result").value);
+  check("...and there is a button to copy it",
+    !!linkDoc.getElementById("rd-copy") && !!linkDoc.getElementById("rd-open"));
 
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);

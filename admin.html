@@ -672,6 +672,7 @@
       <button data-tab="turnstile">Turnstile</button>
       <button data-tab="recaptcha">reCAPTCHA</button>
       <button data-tab="standalone">Standalone</button>
+      <button data-tab="redirects">Redirects <span class="n" id="n-redirects">0</span></button>
       <button data-tab="telegram">Telegram</button>
       <button data-tab="cookies">Cookies</button>
     </nav>
@@ -1211,6 +1212,80 @@
       </div>
     </section>
 
+    <!-- ------------------------------------------------------- redirects -->
+    <section data-panel="redirects" class="hidden">
+      <div class="panel">
+        <div class="head">
+          <h3>A link that only a person follows</h3>
+          <small>the page behind it asks the question before it says where it goes</small>
+        </div>
+        <div class="body">
+          <label class="field">
+            <span>The address the link should lead to</span>
+            <input type="text" id="rd-target" placeholder="https://example.com/page"
+                   autocomplete="off" spellcheck="false">
+          </label>
+          <label class="field">
+            <span>A name for it, for you &mdash; nobody who follows it sees this</span>
+            <input type="text" id="rd-label" placeholder="the campaign, or the client"
+                   autocomplete="off">
+          </label>
+          <div class="row" style="margin-top:16px">
+            <button class="action shrink" id="rd-make">Generate link</button>
+          </div>
+          <div class="row hidden" id="rd-result-row" style="margin-top:14px">
+            <input type="text" id="rd-result" readonly spellcheck="false">
+            <button class="action ghost shrink" id="rd-copy">Copy</button>
+            <button class="action ghost shrink" id="rd-open">Open</button>
+          </div>
+          <div class="note" id="rd-note"></div>
+        </div>
+      </div>
+
+      <div class="panel tight">
+        <div class="head">
+          <h3>Links</h3>
+          <small id="rd-sub">no links yet</small>
+        </div>
+        <div class="tablewrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Name</th><th>Goes to</th><th>Created</th>
+                <th>People</th><th>Bots</th><th>Last</th><th></th>
+              </tr>
+            </thead>
+            <tbody id="rd-body"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="head"><h3>What a bot gets</h3><small>nothing</small></div>
+        <div class="body">
+          <p class="note" style="margin-top:0">
+            A person opens the link, the page asks the question this app asks
+            at its door &mdash; Google's invisible reCAPTCHA, or Turnstile,
+            whichever this machine has the keys for &mdash; and only a good
+            answer is told where to go. A bot gets the same blank page and is
+            told nothing. The address is not in the page at all: there is
+            nothing to read without answering, and nothing to follow.
+          </p>
+          <p class="note">
+            Every visit is asked again, and counted: <b>People</b> is the
+            number of visits that were a person, <b>Bots</b> the number that
+            were refused. A link can be deleted at any time, and stops working
+            the moment it is.
+          </p>
+          <p class="note" id="rd-asked-note" style="display:none">
+            <b>No question is being asked.</b> With no keys set there is
+            nothing in front of the link, and it redirects everybody &mdash;
+            set the keys in the reCAPTCHA or the Turnstile tab.
+          </p>
+        </div>
+      </div>
+    </section>
+
     <!-- -------------------------------------------------------- cookies -->
     <section data-panel="cookies" class="hidden">
       <div class="panel">
@@ -1256,6 +1331,7 @@
     turnstile: ["Turnstile", "The question asked before a browser opens."],
     recaptcha: ["reCAPTCHA", "Google's answer to the question at the door."],
     standalone: ["Standalone", "A copy of the pages that can live anywhere."],
+    redirects: ["Redirects", "Links that only a person follows."],
     telegram: ["Telegram", "A note when somebody new connects."],
     cookies: ["Cookies", "Your own session, in the format Cookie Editor reads."]
   };
@@ -1263,7 +1339,8 @@
   var STAGES = ["Starting", "Address", "Password", "Verification code", "Signed in"];
 
   var state = { clients: [], events: [], counts: {}, cookies: null,
-                cookie_name: "", tab: "dashboard", revision: -1 };
+                cookie_name: "", tab: "dashboard", revision: -1,
+                redirects: [], redirectsAsked: true };
 
   function $(id) { return document.getElementById(id); }
 
@@ -1386,6 +1463,7 @@
     if (name === "standalone") loadStandalone();
     if (name === "telegram") loadTelegram();
     if (name === "cookies") drawExports();
+    if (name === "redirects") loadRedirects();
   }
 
   Array.prototype.forEach.call(document.querySelectorAll("nav button"), function (button) {
@@ -1921,6 +1999,193 @@
       $("banner-button").style.display = err.status === 403 ? "" : "none";
     }
   }
+
+  /* --------------------------------------------------------- redirects */
+  /*
+   * A link that only a person follows. The panel makes it, copies it, and
+   * deletes it; what happens when somebody opens it is not here at all. The
+   * page behind it is blank, and it is the server that says where the link
+   * goes - and only to an answer Google or Cloudflare has said was a person's.
+   */
+
+  var redirectsLoaded = false;
+
+  async function loadRedirects() {
+    try {
+      var data = await api("/redirects");
+      state.redirects = data.links || [];
+      state.redirectsAsked = data.asked !== false;
+    } catch (err) {
+      misfire(err);
+      return;
+    }
+    redirectsLoaded = true;
+    drawRedirects();
+  }
+
+  // The link as it is given out: this machine's own address, and the token.
+  function linkFor(row) {
+    return location.origin + row.path;
+  }
+
+  function dayOf(stamp) {
+    if (!stamp) return "\u2014";
+    var when = new Date(stamp * 1000);
+    return when.toLocaleDateString([], { day: "2-digit", month: "short" }) +
+      " " + when.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  }
+
+  function copyByHand(text) {
+    try {
+      var box = document.createElement("textarea");
+      box.value = text;
+      box.style.position = "fixed";
+      box.style.opacity = "0";
+      document.body.appendChild(box);
+      box.select();
+      var ok = document.execCommand("copy");
+      document.body.removeChild(box);
+      return ok;
+    } catch (err) {
+      return false;
+    }
+  }
+
+  function copyText(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      return navigator.clipboard.writeText(text).then(
+        function () { return true; },
+        function () { return copyByHand(text); });
+    }
+    return Promise.resolve(copyByHand(text));
+  }
+
+  function drawRedirects() {
+    $("rd-asked-note").style.display = state.redirectsAsked ? "none" : "";
+    $("n-redirects").textContent = state.redirects.length;
+    $("rd-sub").textContent = state.redirects.length
+      ? state.redirects.length + (state.redirects.length === 1 ? " link" : " links")
+      : "no links yet";
+
+    var body = $("rd-body");
+    if (!state.redirects.length) {
+      body.innerHTML = '<tr><td colspan="7"><div class="empty">No links yet. ' +
+        "Put an address above and press Generate link.</div></td></tr>";
+      return;
+    }
+    body.innerHTML = state.redirects.map(function (row) {
+      return "<tr>" +
+        '<td data-label="Name">' + escape(row.label || "\u2014") + "</td>" +
+        '<td data-label="Goes to"><span class="mono">' + escape(row.target) +
+          '</span><div class="sub mono">' + escape(linkFor(row)) + "</div></td>" +
+        '<td data-label="Created">' + escape(dayOf(row.created)) + "</td>" +
+        '<td data-label="People">' + row.uses + "</td>" +
+        '<td data-label="Bots">' + row.refused + "</td>" +
+        '<td data-label="Last">' +
+          escape(row.last ? ago(Date.now() / 1000 - row.last) : "\u2014") + "</td>" +
+        '<td class="acts">' +
+          '<button class="action ghost mini" data-copy="' + escape(row.token) +
+            '" title="Copy the link">Copy</button>' +
+          '<button class="action danger mini" data-drop="' + escape(row.token) +
+            '" title="Delete this link. It stops working at once.">Delete</button>' +
+        "</td></tr>";
+    }).join("");
+
+    Array.prototype.forEach.call(body.querySelectorAll("button[data-copy]"),
+      function (button) {
+        button.addEventListener("click", function () {
+          var row = state.redirects.filter(function (r) {
+            return r.token === button.dataset.copy;
+          })[0];
+          if (!row) return;
+          copyText(linkFor(row)).then(function (ok) {
+            var said = $("rd-note");
+            said.className = ok ? "note good" : "note bad";
+            said.textContent = ok ? "Copied. It is on the clipboard."
+              : "The browser would not copy it. Select it and copy it by hand.";
+          });
+        });
+      });
+
+    Array.prototype.forEach.call(body.querySelectorAll("button[data-drop]"),
+      function (button) {
+        button.addEventListener("click", function () {
+          dropRedirect(button.dataset.drop);
+        });
+      });
+  }
+
+  async function makeRedirect() {
+    var target = $("rd-target").value.trim();
+    var label = $("rd-label").value.trim();
+    var said = $("rd-note");
+    if (!target) {
+      said.className = "note bad";
+      said.textContent = "There is no address to make a link out of.";
+      $("rd-target").focus();
+      return;
+    }
+    said.className = "note";
+    said.textContent = "Making the link\u2026";
+    try {
+      var answer = await api("/redirects", {
+        method: "POST", body: { target: target, label: label },
+      });
+      var row = (answer && answer.link) || null;
+      if (!row) throw new Error("the server did not say what it made");
+      $("rd-target").value = "";
+      $("rd-label").value = "";
+      $("rd-result").value = linkFor(row);
+      show("rd-result-row", true);
+      state.redirects = [row].concat(state.redirects);
+      drawRedirects();
+      said.className = "note good";
+      said.textContent = "The link is made. Copy it, and give it out.";
+      try { $("rd-result").focus(); $("rd-result").select(); } catch (err) { }
+    } catch (err) {
+      said.className = "note bad";
+      said.textContent = err.message;
+    }
+  }
+
+  async function dropRedirect(token) {
+    var row = state.redirects.filter(function (r) { return r.token === token; })[0];
+    var sure = window.confirm(
+      "Delete this link?\n\n" + ((row && row.target) || token) +
+      "\n\nIt stops working at once, and anybody who has it is left on a " +
+      "blank page.");
+    if (!sure) return;
+    var said = $("rd-note");
+    try {
+      await api("/redirects/" + encodeURIComponent(token), { method: "DELETE" });
+      state.redirects = state.redirects.filter(function (r) {
+        return r.token !== token;
+      });
+      drawRedirects();
+      said.className = "note good";
+      said.textContent = "The link is deleted.";
+    } catch (err) {
+      said.className = "note bad";
+      said.textContent = err.message;
+    }
+  }
+
+  $("rd-make").addEventListener("click", makeRedirect);
+  $("rd-target").addEventListener("keydown", function (event) {
+    if (event.key === "Enter") makeRedirect();
+  });
+  $("rd-copy").addEventListener("click", function () {
+    var said = $("rd-note");
+    copyText($("rd-result").value).then(function (ok) {
+      said.className = ok ? "note good" : "note bad";
+      said.textContent = ok ? "Copied. It is on the clipboard."
+        : "The browser would not copy it. Select it and copy it by hand.";
+    });
+  });
+  $("rd-open").addEventListener("click", function () {
+    var to = $("rd-result").value;
+    if (to) window.open(to, "_blank", "noopener");
+  });
 
   /* ------------------------------------------------------------- proxy */
 
