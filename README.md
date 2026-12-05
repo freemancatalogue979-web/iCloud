@@ -437,6 +437,47 @@ over once, to one answer that has been checked.
 the panel says so in the room, because a link is only as good as the question
 in front of it.
 
+## Any path on your address opens the app
+
+The launcher is a page, not a route, so a name of the operator's own opens it
+just as `/` does:
+
+```
+https://your-domain/mango
+https://your-domain/summer/sale
+https://your-domain/mango.html
+```
+
+All three serve `client.html` **at that address** — no redirect, so what the
+visitor sees in the address bar is the link that was given out. The question
+at the door is asked, the browser is opened, and the sign-in is the same
+sign-in. Nothing is read from the name; it is a name.
+
+Three things are not names, and are answered as they always were:
+
+* **the app's own rooms and files** — `/src/…`, `/admin/…`, `/r/…`,
+  `/challenge/…`, `/fonts/…` — which have their own routes, so a capture
+  that is not there is not turned into a launcher that reloads for ever;
+* **a path that ends like a file** — `.js`, `.css`, `.png`, `.ico`, and the
+  rest — which is somebody asking for something that is not there, and is
+  answered with a 404 rather than with HTML;
+* everything else is the launcher.
+
+**The name is remembered.** The launcher says `/mango` to the server when it
+starts, and the panel shows it under the client: *came in at /mango*. It
+survives the browser being closed, like where they got to, so the operator
+can see which of their links a sign-in came through. A copy of the pages on
+another host says nothing about it — its path is not this server's.
+
+**The launcher works out where the app lives from its own address**, which is
+right at `/` and for a copy in a folder of its own — so a name like
+`/summer/sale` is told the folder before its own script runs. If a proxy
+serves the app under a prefix and *strips it*, say where it really lives:
+
+```bash
+ICLOUD_ROOT_PATH=/app/ ./run.sh      # the app is behind https://host/app/
+```
+
 ## The panel's rooms
 
 ### Proxy

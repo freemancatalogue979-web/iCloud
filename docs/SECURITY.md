@@ -193,7 +193,23 @@ same hostname allow-list and score, checked by the same `check_person`.
   everybody — the room says so, and it is the same rule as everywhere else:
   the question is only asked when there is one to ask.
 
-### d. The door on its own — a page instead of a capture
+### d. Any path opens the launcher — and the door is still in front of it
+
+The launcher is served for any path that is not one of the app's own rooms, so
+an operator can give out `your-domain/mango` and have the app open there. This
+adds no way in and no data:
+
+- the path is a name and nothing else — nothing is read from it, nothing is
+  served from it, and the only thing it does is reach the panel as
+  *came in at `/mango`*;
+- the door is the door: the same question, the same `/start`, the same browser;
+- the app's own prefixes (`/src`, `/admin`, `/r`, `/challenge`, `/fonts`,
+  `/.well-known`) are never answered this way, so a capture that is not there
+  cannot become a page that reloads for ever;
+- a path that ends like a file (`.js`, `.css`, `.png`, …) is a 404, so a
+  missing script is never answered with HTML.
+
+### e. The door on its own — a page instead of a capture
 
 A capture asked for before the question has been answered is **not given
 out**. What is given out instead is `door.page()` — the same block, on a

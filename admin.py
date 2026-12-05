@@ -748,6 +748,9 @@ async def record_of(session) -> dict:
         "url": (session.hub.browser or {}).get("url", ""),
         "title": (session.hub.browser or {}).get("title", ""),
         "finished": bool(session.hub.finished),
+        # Which of the operator's links they came in through, when there was
+        # one. It survives the browser being closed, like the rest of it.
+        "entry": str(getattr(session, "entry", "") or ""),
         "seen": time.time(),
     }
     try:
@@ -955,6 +958,10 @@ def client_row(session, store: Store) -> dict:
         # every site can read that without asking.
         "browser_used": str(session.state.get("browser_used") or ""),
         "headless": bool(session.state.get("headless")),
+        # Where they came in: a link of the operator's own - "/mango",
+        # "/summer/sale". It is a name the operator gave out, and the only
+        # thing the panel does with it is show it.
+        "entry": str(getattr(session, "entry", "") or ""),
         "known": True,
     }
 
@@ -980,6 +987,7 @@ def gone_row(sid: str, record: dict, store: Store) -> dict:
         "browser_open": False,
         "browser_url": record.get("url", "") if record else "",
         "browser_title": record.get("title", "") if record else "",
+        "entry": (record or {}).get("entry", ""),
         "viewers": 0,
         "waiting": False,
         "here": False,

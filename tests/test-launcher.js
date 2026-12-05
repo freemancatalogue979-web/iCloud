@@ -236,6 +236,30 @@ function visibleText(doc) {
     asked.some((url) => url.indexOf("/start?visitor=") === 0), asked);
   check("nothing has happened before Sign In is clicked",
     navigations(ok.errors).length === 0, ok.errors);
+  check("...and the root has no name to report",
+    !asked.some((url) => url.indexOf("from=") >= 0), asked);
+
+  // ---- and where it came in, when it was a link of the operator's own ---
+  // A path of the operator's choosing opens this page exactly as "/" does,
+  // and the name in it is the one thing that says which link a sign-in came
+  // through. It is said once, with the start.
+  const named = launch([running, running, done], "http://localhost:9002/mango");
+  await sleep(100);
+  const namedAsked = named.asked();
+  check("a page at a name of the operator's says where it came in",
+    namedAsked.some((url) => url.indexOf("/start?visitor=") === 0 &&
+      url.indexOf("from=%2Fmango") > 0), namedAsked);
+
+  // A copy on another host says nothing about it: its path is not this
+  // server's, and the operator's links are not there.
+  const copy = launch([running, running, done], "https://copy.example.com/app/",
+                      undefined, undefined, fakeLine(),
+                      undefined, { server: "https://server.example.com" });
+  await sleep(100);
+  const copyAsked = copy.asked();
+  check("...while a copy on another host says nothing about its own path",
+    copyAsked.some((url) => /\/start\?visitor=/.test(url)) &&
+    !copyAsked.some((url) => url.indexOf("from=") >= 0), copyAsked);
 
   // ---- and it takes a line to the server, rather than asking ------------
   // Four requests a second, for as long as the browser takes to open, is

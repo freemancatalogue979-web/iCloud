@@ -181,7 +181,7 @@ const text = (dom, id) => dom.window.document.getElementById(id).textContent;
   // ---- a client connects ------------------------------------------------
   const socket = panel.sockets[0];
   socket.onopen();
-  push(socket, 5, [row()], [
+  push(socket, 5, [row({ entry: "/mango" })], [
     { at: Date.now() / 1000, event: "connected", session: "aprobevisitor42" },
   ]);
   await sleep(20);
@@ -191,6 +191,10 @@ const text = (dom, id) => dom.window.document.getElementById(id).textContent;
     clients);
   check("...and is said to be connecting, not idle",
     clients.includes("Connecting") && !clients.includes("Idle"), clients);
+  // A link of the operator's own - "/mango" - is a name they gave out, and
+  // the panel says which one a sign-in came through.
+  check("...and the link they came in through is shown with them",
+    clients.includes("came in at /mango"), clients.slice(0, 300));
   check("...and the feed says a client connected",
     text(panel.dom, "events").includes("a new client connected"),
     text(panel.dom, "events"));

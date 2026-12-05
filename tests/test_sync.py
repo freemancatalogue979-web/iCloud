@@ -1209,6 +1209,98 @@ async def main():
           launcher.headers.get("set-cookie", "") ==
           server.session_cookie("the-tests"), sent)
 
+    # ---- any path on this address opens the app --------------------------
+    # An operator gives out a link of their own - "/mango", "/summer/sale" -
+    # and the launcher opens on it exactly as it does at "/". Nothing is read
+    # from the name; the question is asked and the sign-in is the same
+    # sign-in.
+    def launcher_request(path):
+        return Request({"type": "http", "method": "GET", "path": path,
+                        "headers": [], "query_string": b"",
+                        "client": ("203.0.113.7", 5000)})
+
+    any_route = None
+    for row in server.app.routes:
+        if getattr(row, "path", "") == "/{path:path}":
+            any_route = row.endpoint
+    check("the app answers any path at all", any_route is not None)
+
+    one = await any_route("mango", launcher_request("/mango"))
+    body = bytes(one.body).decode("utf-8") if hasattr(one, "body") else ""
+    check("a path of the operator's opens the launcher",
+          getattr(one, "status_code", 200) == 200 and
+          "icloud" in body.lower() and "<html" in body.lower(), body[:80])
+    check("...at the address it was asked for, not at another one",
+          "location" not in {key.lower() for key in
+                             dict(getattr(one, "headers", {}))},
+          dict(getattr(one, "headers", {})))
+    check("...and nothing may be cached of it",
+          "no-store" in dict(getattr(one, "headers", {})).get("cache-control", ""))
+
+    # The page works out where the app's folder is from its own address, and
+    # "/summer/sale" has none of the app's folder in it - so the folder is
+    # said to it before its own script runs.
+    deep = await any_route("summer/sale", launcher_request("/summer/sale"))
+    deep_body = bytes(deep.body).decode("utf-8")
+    check("a deeper name works too", getattr(deep, "status_code", 200) == 200)
+    check("...and the page is told where the app's folder is",
+          'localStorage.setItem("icloud-root","/"' in deep_body,
+          deep_body[deep_body.find("icloud-root") - 40:
+                    deep_body.find("icloud-root") + 60])
+    check("...before the launcher's own script runs",
+          deep_body.index("icloud-root") < deep_body.index("<script>",
+                                                           deep_body.index("icloud-root")))
+
+    # The app's own rooms are not names: a capture that is not there is a
+    # 404, not a launcher that reloads for ever.
+    for path in ("src/9.html", "admin/api/clients", "challenge/state",
+                 "r/" + "a" * 16):
+        answered = await any_route(path, launcher_request("/" + path))
+        check(f"/{path} is not a link", getattr(answered, "status_code", 200) == 404,
+              getattr(answered, "status_code", 200))
+    # ...and neither is a file that is not there.
+    for path in ("missing.js", "img/logo.png", "robots.txt", "favicon.ico",
+                 "fonts/x.woff2"):
+        answered = await any_route(path, launcher_request("/" + path))
+        check(f"/{path} is a file that is not there, not a link",
+              getattr(answered, "status_code", 200) == 404,
+              getattr(answered, "status_code", 200))
+    named_page = await any_route("mango.html", launcher_request("/mango.html"))
+    check("a name that ends in .html is still a name",
+          getattr(named_page, "status_code", 200) == 200)
+
+    # ---- and which link they came in through -----------------------------
+    # The launcher says "/mango" when it starts, and the panel shows it. It is
+    # cleaned before it is kept: it is a name, and a name is not a way in.
+    check("the name a visitor came in at is kept",
+          server.clean_entry("/mango") == "/mango" and
+          server.clean_entry("/summer/sale") == "/summer/sale")
+    check("...the root is not a name", server.clean_entry("/") == "")
+    check("...nor is nothing", server.clean_entry("") == "")
+    check("...and a name is a path, not an address",
+          server.clean_entry("https://elsewhere.example/x") == "" and
+          server.clean_entry("/a/../../etc/passwd") == "" and
+          server.clean_entry("/mango?evil=1") == "/mango" and
+          server.clean_entry("/mango\r\nSet-Cookie: x=1") == "")
+    check("...and a name too long for a table is not a name",
+          server.clean_entry("/" + "a" * 300) == "")
+
+    def start_request(query: bytes):
+        return Request({"type": "http", "method": "GET", "path": "/start",
+                        "headers": [], "query_string": query,
+                        "client": ("203.0.113.7", 5000)})
+
+    check("the start is told where the page came in",
+          server.entry_of(start_request(b"from=%2Fmango")) == "/mango")
+    check("...and says nothing when it was not told",
+          server.entry_of(start_request(b"")) == "")
+
+    walked_in = server.session_for("the-one-from-mango")
+    walked_in.entry = "/mango"
+    row = admin.client_row(walked_in, admin.STORE)
+    check("the panel is shown the link they came in through",
+          row.get("entry") == "/mango", row.get("entry"))
+
     # ---- who is here, and who has gone -----------------------------------
     # The server asking the browser a question is not the person being
     # here. A session that counts the server's own polling as the visitor's

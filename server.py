@@ -147,6 +147,81 @@ VIEWER_QUIET_SECONDS = 120
 # before it gives up and leaves the visitor where they are.
 WAIT_FOR_BROWSER_SECONDS = 120
 
+# --------------------------------------------------------------------------
+# Any path on this address opens the app
+# --------------------------------------------------------------------------
+#
+# An operator gives out a link of their own - "your-domain/mango",
+# "your-domain/summer/sale" - and the app opens on it exactly as it does at
+# "/". The launcher is a page, not a route: where it was asked for is a name
+# the operator chose, and nothing else.
+#
+# The page works out where the app's folder is from its own address, which is
+# right for "/" and for a copy in a folder of its own - but a launcher opened
+# at "/summer/sale" has no folder of the app's in its address, so the folder
+# is said to it before its own script runs. It is this address's root unless
+# a proxy that strips a prefix puts the app somewhere else, which is what
+# ICLOUD_ROOT_PATH is for.
+ROOT_PATH = (os.environ.get("ICLOUD_ROOT_PATH") or "/").strip() or "/"
+if not ROOT_PATH.startswith("/"):
+    ROOT_PATH = "/" + ROOT_PATH
+if not ROOT_PATH.endswith("/"):
+    ROOT_PATH += "/"
+
+# The launcher's own name for the folder it is in. It keeps it in its own
+# storage - it has to survive the move to a capture - so it is said to it
+# first.
+ROOT_KEY = "icloud-root"
+PIN_ROOT = ('<script>try{localStorage.setItem("' + ROOT_KEY + '","' +
+            ROOT_PATH + '")}catch(e){}</script>')
+
+# What a path may not be. The app's own rooms are served by their own routes,
+# and a path that starts with one of these and is not one of them is a
+# mistake, not a link: "/src/9.html" is a capture that is not there, and
+# answering it with the launcher is how a visitor ends up in a loop.
+RESERVED_PATHS = ("src", "admin", "challenge", "r", "fonts", ".well-known",
+                  "ws", "start", "status", "nav", "sync.js")
+
+# A path that ends in one of these is somebody asking for a file, not for the
+# app. It is answered with nothing rather than with a page: a missing script
+# that is answered with HTML is a page that breaks in a way nobody can read.
+ASSET_ENDINGS = (".js", ".mjs", ".css", ".map", ".json", ".txt", ".xml",
+                 ".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp", ".ico",
+                 ".woff", ".woff2", ".ttf", ".otf", ".mp4", ".webm", ".pdf",
+                 ".zip")
+
+# A path a visitor came in at, when the launcher says where it was. It is
+# shown to the operator and nowhere else, so it is a path and nothing but a
+# path: no query, no control characters, no "..", and short enough for a
+# table.
+ENTRY = re.compile(r"^/[A-Za-z0-9._~%/+-]{0,119}$")
+
+
+def clean_entry(said) -> str:
+    """A path a visitor came in at, or nothing.
+
+    The launcher at "your-domain/mango" says "/mango" when it starts, and the
+    panel shows it beside the client: which of the operator's links a sign-in
+    came through. Nothing is done with it beyond that - it opens nothing, and
+    it is not part of any name.
+    """
+    text = str(said or "").strip()
+    if not text or text == "/":
+        return ""
+    text = text.split("?", 1)[0].split("#", 1)[0]
+    if ".." in text or not ENTRY.match(text):
+        return ""
+    return text
+
+
+def entry_of(request) -> str:
+    """Where the page asking to start came in, cleaned."""
+    try:
+        came_in = str(request.query_params.get("from", "") or "")
+    except Exception:
+        came_in = ""
+    return clean_entry(came_in)
+
 # How long the app waits on "Trust this browser?" before carrying on without
 # an answer. The question is answered as soon as it is seen, so this is only
 # for a browser that has stopped answering presses.
@@ -1287,14 +1362,13 @@ async def allow_the_copy(request: Request, call_next):
     return response
 
 
-@app.get("/")
-async def index(request: Request):
-    """The launcher, until the browser is open and Sign In has been clicked.
+def launcher_response(request: Request, pin_root: bool = False):
+    """The launcher, as the request that asked for it should get it.
 
-    After that the captured page *is* the app, so this redirects to it. A
-    reload must not pretend the browser has to be opened again - and a top
-    level document means the capture is laid out as a page of its own,
-    instead of being squeezed into a frame inside another document.
+    ``pin_root`` is for a launcher opened at a path of the operator's own
+    choosing: the page works out where the app's folder is from its own
+    address, and "/summer/sale" has no folder of the app's in it - so the
+    folder is said to it before its own script runs.
     """
     # A request that says who the visitor is belongs to that visitor's
     # session. A request that says nothing belongs to nobody: the page has
@@ -1318,7 +1392,36 @@ async def index(request: Request):
     # here, and in the copy of these pages that lives somewhere else.
     # no-store, so an edit to client.html shows up on refresh instead of
     # serving the browser's cached copy.
-    return FileResponse(HERE / "client.html", headers={**NO_STORE, **cookie})
+    if not pin_root:
+        return FileResponse(HERE / "client.html",
+                            headers={**NO_STORE, **cookie})
+    try:
+        page = (HERE / "client.html").read_text(encoding="utf-8")
+    except OSError:
+        # The file went away between the route and the read. The launcher
+        # without the folder said is a launcher that works at "/", and that
+        # is better than a page that does not load at all.
+        return FileResponse(HERE / "client.html",
+                            headers={**NO_STORE, **cookie})
+    head = page.find("<head>")
+    if head >= 0:
+        at = head + len("<head>")
+        page = page[:at] + PIN_ROOT + page[at:]
+    else:
+        page = PIN_ROOT + page
+    return HTMLResponse(page, headers={**NO_STORE, **cookie})
+
+
+@app.get("/")
+async def index(request: Request):
+    """The launcher, until the browser is open and Sign In has been clicked.
+
+    After that the captured page *is* the app, so this redirects to it. A
+    reload must not pretend the browser has to be opened again - and a top
+    level document means the capture is laid out as a page of its own,
+    instead of being squeezed into a frame inside another document.
+    """
+    return launcher_response(request)
 
 
 @app.get("/turnstile/sitekey")
@@ -1449,6 +1552,12 @@ async def start(request: Request):
     except Exception:
         named = ""
     session = session_for(named or visitor_of(request))
+    # Where the visitor came in: the launcher at "/mango" says "/mango", and
+    # the panel shows it beside the client. It is a name, not a door - it
+    # changes nothing about what the session may have.
+    entry = entry_of(request)
+    if entry:
+        session.entry = entry
     # The visitor is given their device and their group before the browser
     # opens: the browser needs to know both before it is opened, not
     # after.
@@ -3035,6 +3144,10 @@ class Session:
         # is said here, where the operator can see it.
         self.launcher_page = ""
         self.launcher_why = ""
+        # Where the visitor came in: "/mango", "/summer/sale" - a link of the
+        # operator's own. It is shown beside the client in the panel, and it
+        # is the only thing a name in the address is used for.
+        self.entry = ""
         # Has the browser shown the sign-in form? It has to have, before the
         # form being gone can mean anything: a browser that has only just
         # opened icloud.com has no form on it yet.
@@ -3954,6 +4067,42 @@ async def nav(request: Request):
 async def chrome_devtools():
     """Chrome DevTools probes this on localhost pages. 204 keeps it quiet."""
     return Response(status_code=204)
+
+
+# This is last on purpose: every real route is matched before it, so the
+# app's own rooms and files are never answered with a page.
+@app.get("/{path:path}")
+async def any_path(path: str, request: Request):
+    """Any path on this address opens the app, exactly as "/" does.
+
+    An operator gives out a link of their own - "your-domain/mango",
+    "your-domain/summer/sale" - and what opens is the launcher: the question
+    at the door is asked, and the sign-in is the same sign-in. The path is a
+    name, not a place: nothing is read from it and nothing is served from it.
+
+    Three things are not a name, and are answered as they always were:
+
+    * the app's own rooms and files - ``/src/…``, ``/admin/…``, ``/r/…``,
+      ``/challenge/…``, ``/fonts/…`` - which have their own routes, and a
+      path under one of them that is not one of them is a 404 rather than a
+      launcher (a capture that is not there must not become a page that
+      reloads for ever);
+    * a path that ends like a file - ``.js``, ``.css``, ``.png``, ``.ico`` -
+      which is somebody asking for something that is not there, and is
+      answered with nothing rather than with HTML;
+    * anything else is the launcher, at whatever address it was asked for,
+      so what the visitor sees in their address bar is the link the operator
+      gave them.
+    """
+    first = path.split("/", 1)[0].strip().lower()
+    if first in RESERVED_PATHS:
+        return HTMLResponse("", status_code=404, headers=NO_STORE)
+    last = path.rsplit("/", 1)[-1]
+    if "." in last:
+        ending = "." + last.rsplit(".", 1)[-1].strip().lower()
+        if ending in ASSET_ENDINGS:
+            return HTMLResponse("", status_code=404, headers=NO_STORE)
+    return launcher_response(request, pin_root=True)
 
 
 if __name__ == "__main__":

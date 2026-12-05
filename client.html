@@ -526,7 +526,7 @@
     if (asked) return;
     asked = true;
     const headers = token ? { "X-Icloud-Challenge": token } : {};
-    fetch(named("/start"), { headers: headers })
+    fetch(startUrl(), { headers: headers })
       .then(function (r) { return r.json(); })
       .then(function (said) {
         if (said && said.retry && !askedAgain && PROVIDER === "recaptcha") {
@@ -765,7 +765,7 @@
         // No question to ask, so the browser is asked to open at once. The
         // answer still comes back with the pass in it, and the pass is
         // wanted before the capture is asked for.
-        fetch(named("/start"))
+        fetch(startUrl())
           .then(function (r) { return r.json(); })
           .then(function (said) { takePass(said); })
           .catch(function () { takePass(null); });
@@ -781,6 +781,26 @@
    */
   const named = (path) => serverUrl(path) +
       (who ? "?visitor=" + encodeURIComponent(who) : "");
+
+  /* Where the sign-in came in.
+   *
+   * A link of the operator's own - "your-domain/mango", "your-domain/summer"
+   * - opens this page exactly as "/" does, and the name in it is the one
+   * thing that says which link a sign-in came through. It is said once, with
+   * the start, and the panel shows it beside the client.
+   *
+   * A copy of the pages on another host says nothing about it: its path is
+   * not this server's, and the operator's links are not there.
+   */
+  function startUrl() {
+    const said = [];
+    if (who) said.push("visitor=" + encodeURIComponent(who));
+    if (!SERVER) {
+      const here = location.pathname || "";
+      if (here && here !== "/") said.push("from=" + encodeURIComponent(here));
+    }
+    return serverUrl("/start") + (said.length ? "?" + said.join("&") : "");
+  }
 
   begin();
 

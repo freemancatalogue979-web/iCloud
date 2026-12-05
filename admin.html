@@ -1701,7 +1701,12 @@
                        : (row.known === false ? ' class="gone"' : ' class="off"'))) + ">" +
           // data-label: on a phone a row is a card, and each cell carries
           // the name of its column beside its value.
-          '<td data-label="Client"><span class="id">' + escape(row.id) + "</span></td>" +
+          '<td data-label="Client"><span class="id">' + escape(row.id) + "</span>" +
+          // Where they came in, when it was a link of the operator's own:
+          // "your-domain/mango" is a name they gave out, and this is the
+          // only place it is ever shown.
+          (row.entry ? '<div class="sub mono">came in at ' + escape(row.entry) +
+            "</div>" : "") + "</td>" +
           '<td data-label="Status">' + statusPill(row) +
           (row.viewers ? '<div class="sub">' + row.viewers +
             (row.viewers === 1 ? " person" : " people") + " here</div>" : "") +
