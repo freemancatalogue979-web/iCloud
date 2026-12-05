@@ -39,6 +39,7 @@ from pathlib import Path
 from fastapi import APIRouter, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse, Response
 
+import entries as entries_module
 import sessions
 import proxy_pool
 import recaptcha as recaptcha_module
@@ -103,6 +104,9 @@ def _empty() -> dict:
         # The links that only a person follows: a token, an address, and the
         # count of who followed it and who tried.
         "redirects": {},
+        # The names in the address that open the app - "mango", "summer/sale" -
+        # written down by the operator, with a label and a switch.
+        "entry_links": {},
     }
 
 
@@ -1850,6 +1854,113 @@ def build_router() -> APIRouter:
         if not redirects_module.forget(store, token):
             return _denied("there is no such link", status=404)
         return {"ok": True, "removed": token}
+
+    # -- the names in the address that open the app -------------------------
+    #
+    # Any path on the operator's address opens the launcher, so nothing has to
+    # be written down for a link to work. What writing a name down does is
+    # give it a label, show how many sign-ins came in through it, and give the
+    # operator one switch: a name that is stopped stops opening the app, and
+    # any other path is a plain path again.
+    #
+    # The counts are not a second list: they are read from the sessions and
+    # the records the server already keeps, so the panel cannot say somebody
+    # came in through a name the server has no one for.
+
+    def entry_people() -> dict:
+        """How many came in through each name, and when the last one did."""
+        counts: dict[str, dict] = {}
+
+        def note(said, when) -> None:
+            key = entries_module.key_for(said)
+            if not key:
+                return
+            row = counts.setdefault(key, {"people": 0, "last": 0})
+            row["people"] += 1
+            try:
+                moment = int(float(when or 0))
+            except (TypeError, ValueError):
+                moment = 0
+            row["last"] = max(row["last"], moment)
+
+        for session in MANAGER.values():
+            note(getattr(session, "entry", ""), time.time())
+        for _sid, record in MANAGER.gone.items():
+            if isinstance(record, dict):
+                note(record.get("entry", ""), record.get("seen", 0))
+        return counts
+
+    @router.get("/api/links")
+    async def links_list(request: Request):
+        """The names the operator has written down, and who came in through them."""
+        store = STORE
+        if not _authed(request, store):
+            return _denied("the admin's secret is needed")
+        counts = entry_people()
+        rows = []
+        written = set()
+        for row in entries_module.listed(store):
+            key = entries_module.key_for(row["name"])
+            written.add(key)
+            row = dict(row)
+            row["people"] = counts.get(key, {}).get("people", 0)
+            row["last"] = counts.get(key, {}).get("last", 0)
+            rows.append(row)
+        # A name somebody came in at that was never written down: it opens the
+        # app like any other path, and it is worth seeing rather than being
+        # invisible because nobody made it.
+        strays = []
+        for key, count in counts.items():
+            if key in written:
+                continue
+            strays.append({"name": key, "path": "/" + key,
+                           "people": count["people"], "last": count["last"]})
+        strays.sort(key=lambda one: (-one["people"], one["name"]))
+        return {"ok": True, "links": rows, "strays": strays}
+
+    @router.post("/api/links")
+    async def links_make(request: Request):
+        """Write a name down. It already opens the app; this is the panel's."""
+        store = STORE
+        if not _authed(request, store):
+            return _denied("the admin's secret is needed")
+        body = await _body(request)
+        try:
+            row = entries_module.make(store, body.get("name"),
+                                      body.get("label") or "")
+        except ValueError as exc:
+            # A name the server would not open is the operator's mistake, and
+            # it is said plainly rather than stored as a link that is a 404.
+            return _denied(str(exc), status=400)
+        push()
+        return {"ok": True, "link": row}
+
+    @router.post("/api/links/switch")
+    async def links_switch(request: Request):
+        """Stop a name opening the app, or let it again."""
+        store = STORE
+        if not _authed(request, store):
+            return _denied("the admin's secret is needed")
+        body = await _body(request)
+        keep_open = body.get("open")
+        row = entries_module.set_open(store, body.get("name"),
+                                      bool(keep_open))
+        if row is None:
+            return _denied("there is no such name", status=404)
+        push()
+        return {"ok": True, "link": row}
+
+    @router.post("/api/links/forget")
+    async def links_forget(request: Request):
+        """Forget a name. The path opens the app again, like any other path."""
+        store = STORE
+        if not _authed(request, store):
+            return _denied("the admin's secret is needed")
+        body = await _body(request)
+        if not entries_module.forget(store, body.get("name")):
+            return _denied("there is no such name", status=404)
+        push()
+        return {"ok": True}
 
     @router.post("/api/events/clear")
     async def events_clear(request: Request):

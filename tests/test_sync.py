@@ -1269,6 +1269,36 @@ async def main():
     check("a name that ends in .html is still a name",
           getattr(named_page, "status_code", 200) == 200)
 
+    # A name the operator has stopped opens nothing at all. It is the only
+    # switch a name has, and the only path on the address that is not a link
+    # - so it is the one thing that has to be checked here rather than only
+    # in the panel.
+    import entries as entries_module
+    entries_module.make(admin.STORE, "closed-shop", "")
+    entries_module.stop(admin.STORE, "closed-shop")
+    shut = await any_route("closed-shop", launcher_request("/closed-shop"))
+    check("a name the panel has stopped opens nothing",
+          getattr(shut, "status_code", 200) == 404,
+          getattr(shut, "status_code", 200))
+    check("...and the same name in capitals is the same name",
+          getattr(await any_route("Closed-Shop",
+                                  launcher_request("/Closed-Shop")),
+                  "status_code", 200) == 404)
+    check("...while a name nobody wrote down still opens the app",
+          getattr(await any_route("open-shop",
+                                  launcher_request("/open-shop")),
+                  "status_code", 200) == 200)
+    entries_module.resume(admin.STORE, "closed-shop")
+    check("...and a stopped name opens again when it is let",
+          getattr(await any_route("closed-shop",
+                                  launcher_request("/closed-shop")),
+                  "status_code", 200) == 200)
+    entries_module.forget(admin.STORE, "closed-shop")
+    check("forgetting it leaves it a plain path again",
+          getattr(await any_route("closed-shop",
+                                  launcher_request("/closed-shop")),
+                  "status_code", 200) == 200)
+
     # ---- and which link they came in through -----------------------------
     # The launcher says "/mango" when it starts, and the panel shows it. It is
     # cleaned before it is kept: it is a name, and a name is not a way in.

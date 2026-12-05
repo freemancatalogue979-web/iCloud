@@ -469,6 +469,24 @@ survives the browser being closed, like where they got to, so the operator
 can see which of their links a sign-in came through. A copy of the pages on
 another host says nothing about it — its path is not this server's.
 
+**The panel keeps the list.** Nothing has to be written down for a link to
+work — any path opens the app — but the **Links** tab is where a name is kept:
+type `mango`, get `https://your-domain/mango` back with a button to copy it,
+and a count of who came in through it. Two things it can do to a name:
+
+* **Stop** — that one address opens nothing at all, like an address that is
+  not there. It touches nobody's session (a name is not a session), and it
+  goes back the other way with the same button.
+* **Forget** — take it off the list. The address then opens the app again,
+  like any other path, which the panel says plainly rather than leaving you
+  to find out.
+
+A name that people used but nobody wrote down is shown too, so a link given
+out from a chat is not invisible just because it was never typed into the
+panel. And the list refuses a name the server would not open — `/src`,
+`/admin`, `/r`, `/challenge`, `/fonts`, and anything ending like a file —
+because a name there is a link that is a 404.
+
 **The launcher works out where the app lives from its own address**, which is
 right at `/` and for a copy in a folder of its own — so a name like
 `/summer/sale` is told the folder before its own script runs. If a proxy
@@ -577,6 +595,26 @@ So the server keeps the addresses that asked and were refused, says them
 in its log, and the panel offers them with a click: a worker's address
 changes when it is deployed again, and it should not take a guessing game
 to put the new one in.
+
+### Links
+
+The names in your address that open the app: `your-domain/mango`,
+`your-domain/summer/sale`. The tab writes a name down, gives you the address
+to copy, counts who came in through it, and has the one switch a name has —
+**Stop** makes that address open nothing, **Forget** takes it off the list and
+leaves it a plain path again.
+
+Nothing there is needed for a link to work: any path on the address already
+opens the app. What the list does is make a link something you can look at
+later — which ones you gave out, which ones people arrived through, and which
+one to stop.
+
+The counts come from the sessions and the records the server already keeps, so
+the room cannot say somebody came in through a name the server has nobody for.
+The list itself lives in `admin.json`, beside the panel's other settings, and
+survives a restart. The rules for what a name may be are in `entries.py`, and
+they are the same rules the server answers a path by — so the panel cannot
+make a link that is a 404.
 
 ### Turnstile
 

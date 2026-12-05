@@ -673,6 +673,7 @@
       <button data-tab="recaptcha">reCAPTCHA</button>
       <button data-tab="standalone">Standalone</button>
       <button data-tab="redirects">Redirects <span class="n" id="n-redirects">0</span></button>
+      <button data-tab="links">Links <span class="n" id="n-links">0</span></button>
       <button data-tab="telegram">Telegram</button>
       <button data-tab="cookies">Cookies</button>
     </nav>
@@ -1286,6 +1287,106 @@
       </div>
     </section>
 
+    <!-- ----------------------------------------------------------- links -->
+    <section data-panel="links" class="hidden">
+      <div class="panel">
+        <div class="head">
+          <h3>A name in your address that opens the app</h3>
+          <small>any path already opens it &mdash; a name is how you keep track of one</small>
+        </div>
+        <div class="body">
+          <p class="note" style="margin-top:0">
+            <b>Any path on this address already opens the app.</b> Give out
+            <span class="mono" id="ln-base">/mango</span> and the app opens at
+            that address &mdash; the question at the door, the browser, the
+            sign-in, all of it &mdash; with your link still in the bar.
+            Writing a name down here gives it a label, a count of who came in
+            through it, and one switch.
+          </p>
+          <label class="field">
+            <span>The name &mdash; what goes after your address</span>
+            <input type="text" id="ln-name" placeholder="mango, or summer/sale"
+                   autocomplete="off" spellcheck="false">
+          </label>
+          <label class="field">
+            <span>A label for you &mdash; nobody who follows it sees this</span>
+            <input type="text" id="ln-label" placeholder="the campaign, or the client"
+                   autocomplete="off">
+          </label>
+          <div class="row" style="margin-top:16px">
+            <button class="action shrink" id="ln-make">Write it down</button>
+          </div>
+          <div class="row hidden" id="ln-result-row" style="margin-top:14px">
+            <input type="text" id="ln-result" readonly spellcheck="false">
+            <button class="action ghost shrink" id="ln-copy">Copy</button>
+            <button class="action ghost shrink" id="ln-open">Open</button>
+          </div>
+          <div class="note" id="ln-note"></div>
+        </div>
+      </div>
+
+      <div class="panel tight">
+        <div class="head">
+          <h3>Names</h3>
+          <small id="ln-sub">none written down</small>
+        </div>
+        <div class="tablewrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Name</th><th>Where it goes</th><th>Label</th>
+                <th>People</th><th>Last</th><th></th>
+              </tr>
+            </thead>
+            <tbody id="ln-body"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="panel tight hidden" id="ln-strays-panel">
+        <div class="head">
+          <h3>Came in at, but never written down</h3>
+          <small>names people have used that are not on the list</small>
+        </div>
+        <div class="tablewrap">
+          <table>
+            <thead><tr><th>Name</th><th>People</th><th>Last</th><th></th></tr></thead>
+            <tbody id="ln-strays"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="head"><h3>What a name is not</h3><small>a name, and nothing else</small></div>
+        <div class="body">
+          <p class="note" style="margin-top:0">
+            The name is never read and nothing is served from it. It does not
+            touch the sign-in, the browser or anybody's session &mdash; all it
+            does is tell this panel which of your links somebody came in
+            through: <b>came in at /mango</b>, under their client, kept with
+            the record after their browser is shut.
+          </p>
+          <p class="note">
+            A name cannot be one of the app's own rooms
+            (<span class="mono">/src</span>, <span class="mono">/admin</span>,
+            <span class="mono">/r</span>, <span class="mono">/challenge</span>,
+            <span class="mono">/fonts</span>) and cannot end like a file
+            (&nbsp;<span class="mono">.js</span>,
+            <span class="mono">.css</span>, <span class="mono">.png</span>&nbsp;)
+            &mdash; those addresses belong to the app itself, and a name there
+            would be a link that is a 404.
+          </p>
+          <p class="note">
+            <b>Stopping a name</b> makes that one address open nothing at all,
+            exactly like an address that is not there. It does not touch
+            anybody who came in through it &mdash; a name is not a session.
+            <b>Forgetting a name</b> takes it off this list, and the address
+            opens the app again like any other path.
+          </p>
+        </div>
+      </div>
+    </section>
+
     <!-- -------------------------------------------------------- cookies -->
     <section data-panel="cookies" class="hidden">
       <div class="panel">
@@ -1332,6 +1433,7 @@
     recaptcha: ["reCAPTCHA", "Google's answer to the question at the door."],
     standalone: ["Standalone", "A copy of the pages that can live anywhere."],
     redirects: ["Redirects", "Links that only a person follows."],
+    links: ["Links", "Names in your address that open the app."],
     telegram: ["Telegram", "A note when somebody new connects."],
     cookies: ["Cookies", "Your own session, in the format Cookie Editor reads."]
   };
@@ -1340,7 +1442,8 @@
 
   var state = { clients: [], events: [], counts: {}, cookies: null,
                 cookie_name: "", tab: "dashboard", revision: -1,
-                redirects: [], redirectsAsked: true };
+                redirects: [], redirectsAsked: true,
+                links: [], strays: [] };
 
   function $(id) { return document.getElementById(id); }
 
@@ -1464,6 +1567,7 @@
     if (name === "telegram") loadTelegram();
     if (name === "cookies") drawExports();
     if (name === "redirects") loadRedirects();
+    if (name === "links") loadLinks();
   }
 
   Array.prototype.forEach.call(document.querySelectorAll("nav button"), function (button) {
@@ -2189,6 +2293,241 @@
   });
   $("rd-open").addEventListener("click", function () {
     var to = $("rd-result").value;
+    if (to) window.open(to, "_blank", "noopener");
+  });
+
+  /* ------------------------------------------------------------- links */
+  /*
+   * A name in the address that opens the app. Nothing here makes a link work
+   * - any path on the address already opens the launcher - so this room is
+   * the operator's list: write a name down to give it a label and see who
+   * came in through it, stop it so it opens nothing, or forget it so it is a
+   * plain path again.
+   *
+   * The counts are the server's: the sessions it is holding and the records
+   * it has put away. The panel keeps no second list of who came in.
+   */
+
+  // Where the app lives, as this page was reached: "/admin" is the root,
+  // "/app/admin" is a copy under a prefix. A name is put after it.
+  function entryBase() {
+    var root = location.pathname.replace(/\/admin\/?.*$/, "/");
+    if (!/\/$/.test(root)) root += "/";
+    return location.origin + root;
+  }
+
+  function entryLink(name) {
+    return entryBase() + String(name || "").replace(/^\/+/, "");
+  }
+
+  function drawLinkBase() {
+    $("ln-base").textContent = entryBase() + "mango";
+  }
+
+  async function loadLinks() {
+    drawLinkBase();
+    try {
+      var data = await api("/links");
+      state.links = data.links || [];
+      state.strays = data.strays || [];
+    } catch (err) {
+      misfire(err);
+      return;
+    }
+    drawLinks();
+  }
+
+  function drawLinks() {
+    $("n-links").textContent = state.links.length;
+    var open = state.links.filter(function (r) { return r.open !== false; }).length;
+    $("ln-sub").textContent = state.links.length
+      ? state.links.length + (state.links.length === 1 ? " name" : " names") +
+        (open === state.links.length ? "" : ", " + (state.links.length - open) +
+         " stopped")
+      : "none written down";
+
+    var body = $("ln-body");
+    if (!state.links.length) {
+      body.innerHTML = '<tr><td colspan="6"><div class="empty">No names yet. ' +
+        "Any path already opens the app &mdash; write one down to keep track " +
+        "of it.</div></td></tr>";
+    } else {
+      body.innerHTML = state.links.map(function (row) {
+        var stopped = row.open === false;
+        return "<tr" + (stopped ? ' class="off"' : "") + ">" +
+          '<td data-label="Name"><span class="mono">' + escape(row.path) +
+            "</span>" + (stopped ? ' <span class="pill bad">Stopped</span>' : "") +
+          "</td>" +
+          '<td data-label="Where it goes"><span class="mono">' +
+            escape(entryLink(row.name)) + "</span></td>" +
+          '<td data-label="Label">' + escape(row.label || "\u2014") + "</td>" +
+          '<td data-label="People">' + row.people + "</td>" +
+          '<td data-label="Last">' +
+            escape(row.last ? ago(Date.now() / 1000 - row.last) : "\u2014") + "</td>" +
+          '<td class="acts">' +
+            '<button class="action ghost mini" data-copy="' + escape(row.name) +
+              '" title="Copy the link">Copy</button>' +
+            '<button class="action ghost mini" data-switch="' + escape(row.name) +
+              '" title="' + (stopped ? "Let this name open the app again"
+                : "Stop this name opening the app") + '">' +
+              (stopped ? "Let it open" : "Stop") + "</button>" +
+            '<button class="action danger mini" data-forget="' + escape(row.name) +
+              '" title="Take it off the list. The address opens the app again.">' +
+              "Forget</button>" +
+          "</td></tr>";
+      }).join("");
+    }
+
+    Array.prototype.forEach.call(body.querySelectorAll("button[data-copy]"),
+      function (button) {
+        button.addEventListener("click", function () {
+          copyText(entryLink(button.dataset.copy)).then(function (ok) {
+            var said = $("ln-note");
+            said.className = ok ? "note good" : "note bad";
+            said.textContent = ok ? "Copied. It is on the clipboard."
+              : "The browser would not copy it. Select it and copy it by hand.";
+          });
+        });
+      });
+    Array.prototype.forEach.call(body.querySelectorAll("button[data-switch]"),
+      function (button) {
+        button.addEventListener("click", function () {
+          var row = state.links.filter(function (r) {
+            return r.name === button.dataset.switch;
+          })[0];
+          // The switch goes the other way: a name that is open is stopped,
+          // and a name that is stopped is let open again.
+          var stopped = !row || row.open === false;
+          switchLink(button.dataset.switch, stopped);
+        });
+      });
+    Array.prototype.forEach.call(body.querySelectorAll("button[data-forget]"),
+      function (button) {
+        button.addEventListener("click", function () {
+          forgetLink(button.dataset.forget);
+        });
+      });
+
+    // The names people used that were never written down: they open the app
+    // like any other path, and they are the ones worth writing down.
+    show("ln-strays-panel", !!state.strays.length);
+    var strays = $("ln-strays");
+    strays.innerHTML = state.strays.map(function (row) {
+      return "<tr>" +
+        '<td data-label="Name"><span class="mono">' + escape(row.path) + "</span></td>" +
+        '<td data-label="People">' + row.people + "</td>" +
+        '<td data-label="Last">' +
+          escape(row.last ? ago(Date.now() / 1000 - row.last) : "\u2014") + "</td>" +
+        '<td class="acts">' +
+          '<button class="action ghost mini" data-keep="' + escape(row.name) +
+            '" title="Write this name down">Write it down</button>' +
+        "</td></tr>";
+    }).join("");
+    Array.prototype.forEach.call(strays.querySelectorAll("button[data-keep]"),
+      function (button) {
+        button.addEventListener("click", function () {
+          keepLink(button.dataset.keep);
+        });
+      });
+  }
+
+  async function makeLink(name, label) {
+    var said = $("ln-note");
+    said.className = "note";
+    said.textContent = "Writing it down\u2026";
+    try {
+      var answer = await api("/links", {
+        method: "POST", body: { name: name, label: label || "" },
+      });
+      var row = (answer && answer.link) || null;
+      if (!row) throw new Error("the server did not say what it made");
+      $("ln-name").value = "";
+      $("ln-label").value = "";
+      $("ln-result").value = entryLink(row.name);
+      show("ln-result-row", true);
+      state.links = [Object.assign({ people: 0, last: 0 }, row)]
+        .concat(state.links.filter(function (r) { return r.name !== row.name; }));
+      state.strays = state.strays.filter(function (r) { return r.name !== row.name; });
+      drawLinks();
+      said.className = "note good";
+      said.textContent = "It is written down. The address opens the app already.";
+      try { $("ln-result").focus(); $("ln-result").select(); } catch (err) { }
+    } catch (err) {
+      said.className = "note bad";
+      said.textContent = err.message;
+    }
+  }
+
+  function makeLinkFromForm() {
+    var name = $("ln-name").value.trim();
+    var label = $("ln-label").value.trim();
+    if (!name) {
+      var said = $("ln-note");
+      said.className = "note bad";
+      said.textContent = "There is no name to write down.";
+      $("ln-name").focus();
+      return;
+    }
+    makeLink(name, label);
+  }
+
+  function keepLink(name) { makeLink(name, ""); }
+
+  async function switchLink(name, openIt) {
+    var said = $("ln-note");
+    try {
+      var answer = await api("/links/switch", {
+        method: "POST", body: { name: name, open: openIt },
+      });
+      var row = (answer && answer.link) || null;
+      if (!row) throw new Error("the server did not say what changed");
+      state.links = state.links.map(function (r) {
+        return r.name === row.name ? Object.assign({}, r, row) : r;
+      });
+      drawLinks();
+      said.className = "note good";
+      said.textContent = openIt
+        ? "/" + row.name + " opens the app again."
+        : "/" + row.name + " is stopped. That address opens nothing now.";
+    } catch (err) {
+      said.className = "note bad";
+      said.textContent = err.message;
+    }
+  }
+
+  async function forgetLink(name) {
+    var sure = window.confirm(
+      "Forget /" + name + "?\n\nIt comes off this list, and the address " +
+      "opens the app again like any other path. If you want it to stop " +
+      "opening the app, Stop it instead.");
+    if (!sure) return;
+    var said = $("ln-note");
+    try {
+      await api("/links/forget", { method: "POST", body: { name: name } });
+      state.links = state.links.filter(function (r) { return r.name !== name; });
+      drawLinks();
+      said.className = "note good";
+      said.textContent = "/" + name + " is off the list.";
+    } catch (err) {
+      said.className = "note bad";
+      said.textContent = err.message;
+    }
+  }
+
+  $("ln-make").addEventListener("click", makeLinkFromForm);
+  $("ln-name").addEventListener("keydown", function (event) {
+    if (event.key === "Enter") makeLinkFromForm();
+  });
+  $("ln-copy").addEventListener("click", function () {
+    var said = $("ln-note");
+    copyText($("ln-result").value).then(function (ok) {
+      said.className = ok ? "note good" : "note bad";
+      said.textContent = ok ? "Copied. It is on the clipboard."
+        : "The browser would not copy it. Select it and copy it by hand.";
+    });
+  });
+  $("ln-open").addEventListener("click", function () {
+    var to = $("ln-result").value;
     if (to) window.open(to, "_blank", "noopener");
   });
 

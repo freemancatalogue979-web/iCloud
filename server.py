@@ -43,6 +43,7 @@ from fastapi.responses import (FileResponse, HTMLResponse, JSONResponse,
 import admin
 import browsers
 import door
+import entries
 import geo
 import identity as identity_module
 import live
@@ -175,26 +176,14 @@ ROOT_KEY = "icloud-root"
 PIN_ROOT = ('<script>try{localStorage.setItem("' + ROOT_KEY + '","' +
             ROOT_PATH + '")}catch(e){}</script>')
 
-# What a path may not be. The app's own rooms are served by their own routes,
-# and a path that starts with one of these and is not one of them is a
-# mistake, not a link: "/src/9.html" is a capture that is not there, and
-# answering it with the launcher is how a visitor ends up in a loop.
-RESERVED_PATHS = ("src", "admin", "challenge", "r", "fonts", ".well-known",
-                  "ws", "start", "status", "nav", "sync.js")
-
-# A path that ends in one of these is somebody asking for a file, not for the
-# app. It is answered with nothing rather than with a page: a missing script
-# that is answered with HTML is a page that breaks in a way nobody can read.
-ASSET_ENDINGS = (".js", ".mjs", ".css", ".map", ".json", ".txt", ".xml",
-                 ".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp", ".ico",
-                 ".woff", ".woff2", ".ttf", ".otf", ".mp4", ".webm", ".pdf",
-                 ".zip")
-
-# A path a visitor came in at, when the launcher says where it was. It is
-# shown to the operator and nowhere else, so it is a path and nothing but a
-# path: no query, no control characters, no "..", and short enough for a
-# table.
-ENTRY = re.compile(r"^/[A-Za-z0-9._~%/+-]{0,119}$")
+# What a path may not be, and what a name may be, is in ``entries.py`` - one
+# place, so the panel refuses a name this route would answer with a 404.
+# Here they are only read: the app's own rooms are served by their own routes,
+# and a path under one of them that is not one of them is a mistake rather
+# than a link; a path that ends like a file is somebody asking for a file.
+RESERVED_PATHS = entries.RESERVED_PATHS
+ASSET_ENDINGS = entries.ASSET_ENDINGS
+ENTRY = entries.ENTRY
 
 
 def clean_entry(said) -> str:
@@ -205,13 +194,7 @@ def clean_entry(said) -> str:
     came through. Nothing is done with it beyond that - it opens nothing, and
     it is not part of any name.
     """
-    text = str(said or "").strip()
-    if not text or text == "/":
-        return ""
-    text = text.split("?", 1)[0].split("#", 1)[0]
-    if ".." in text or not ENTRY.match(text):
-        return ""
-    return text
+    return entries.clean_entry(said)
 
 
 def entry_of(request) -> str:
@@ -4090,6 +4073,9 @@ async def any_path(path: str, request: Request):
     * a path that ends like a file - ``.js``, ``.css``, ``.png``, ``.ico`` -
       which is somebody asking for something that is not there, and is
       answered with nothing rather than with HTML;
+    * a name the operator has stopped in the panel - the one switch a name
+      has - which is a 404 like any other address that is not there;
+
     * anything else is the launcher, at whatever address it was asked for,
       so what the visitor sees in their address bar is the link the operator
       gave them.
@@ -4102,6 +4088,16 @@ async def any_path(path: str, request: Request):
         ending = "." + last.rsplit(".", 1)[-1].strip().lower()
         if ending in ASSET_ENDINGS:
             return HTMLResponse("", status_code=404, headers=NO_STORE)
+    # A name the operator has stopped does not open the app. It is the only
+    # path on the address that does not, and it is the panel's switch rather
+    # than anything a visitor can do: the list is read here, not given to.
+    try:
+        if entries.key_for(path) in entries.stopped(admin.STORE):
+            return HTMLResponse("", status_code=404, headers=NO_STORE)
+    except Exception:
+        # A store that cannot be read does not stop the app from opening:
+        # the panel is the place that would have said so.
+        pass
     return launcher_response(request, pin_root=True)
 
 

@@ -209,6 +209,26 @@ adds no way in and no data:
 - a path that ends like a file (`.js`, `.css`, `.png`, …) is a 404, so a
   missing script is never answered with HTML.
 
+The panel's **Links** tab writes names down, and one of its buttons is a
+switch. Three things about it are worth being exact about:
+
+- **The list opens nothing.** A name is not a token, not a permission and not
+  a session: it is typed by the person following the link, and it is kept only
+  so the panel can say which link a sign-in came through. A name that is *not*
+  on the list opens the app exactly as one that is — writing a name down adds
+  nothing to what it can do.
+- **Stopping a name is a 404, not a block.** `any_path` reads the store's
+  stopped names and answers such a path with an empty 404, the same answer as
+  an address that is not there — so a stopped link is indistinguishable from a
+  typo, and there is nothing to learn from it. It is read on every request and
+  written only by the panel, which is behind the admin's secret.
+- **The panel will not make a link that is a 404.** The rules a path is
+  answered by live in `entries.py`, and `admin.py` validates through the same
+  module, so a name under `/src` or one ending in `.js` is refused with a
+  sentence rather than stored. The counts the tab shows are read from the
+  session manager and the retired records — there is no second list of people
+  for the panel to disagree with.
+
 ### e. The door on its own — a page instead of a capture
 
 A capture asked for before the question has been answered is **not given

@@ -108,6 +108,40 @@ function open({ signedIn = true, missingSecret = false } = {}) {
               created: 1700000100, uses: 0, refused: 9, last: 0 },
           ] }, 200);
         }
+        if (where === "/admin/api/links") {
+          const asked = options || {};
+          if ((asked.method || "GET") === "POST") {
+            const sent = JSON.parse(asked.body || "{}");
+            if (/^src/.test(String(sent.name || ""))) {
+              return answer({ error: "/src is the app's own - pick another name" }, 400);
+            }
+            return answer({ ok: true, link: {
+              name: sent.name, path: "/" + sent.name, label: sent.label || "",
+              created: 1700000000, open: true, people: 0, last: 0,
+            } }, 200);
+          }
+          return answer({ ok: true, links: [
+            { name: "mango", path: "/mango", label: "the campaign",
+              created: 1700000000, open: true, people: 4, last: 1700000500 },
+            { name: "summer/sale", path: "/summer/sale", label: "",
+              created: 1700000100, open: false, people: 0, last: 0 },
+          ], strays: [
+            { name: "promo", path: "/promo", people: 2, last: 1700000400 },
+          ] }, 200);
+        }
+        if (where === "/admin/api/links/switch") {
+          const sent = JSON.parse((options || {}).body || "{}");
+          if (sent.name !== "mango" && sent.name !== "summer/sale") {
+            return answer({ error: "there is no such name" }, 404);
+          }
+          return answer({ ok: true, link: {
+            name: sent.name, path: "/" + sent.name, label: "",
+            created: 1700000000, open: !!sent.open,
+          } }, 200);
+        }
+        if (where === "/admin/api/links/forget") {
+          return answer({ ok: true }, 200);
+        }
         return answer({}, 200);
       };
       window.WebSocket = function (url) {
@@ -544,6 +578,85 @@ const text = (dom, id) => dom.window.document.getElementById(id).textContent;
     linkDoc.getElementById("rd-result").value);
   check("...and there is a button to copy it",
     !!linkDoc.getElementById("rd-copy") && !!linkDoc.getElementById("rd-open"));
+
+  // ---- the names in your address that open the app ---------------------
+  // Any path already opens it, so this room is the operator's list: a name
+  // written down, a name stopped, and a name nobody wrote down that somebody
+  // still came in at. The link is this machine's own address, with the name
+  // after it - and the panel is at /admin, which is not part of the link.
+  const names = open({ signedIn: true });
+  await sleep(120);
+  names.sockets[0].onopen();
+  await sleep(20);
+  names.dom.window.document.querySelector('nav button[data-tab="links"]').click();
+  await sleep(40);
+
+  const nameDoc = names.dom.window.document;
+  check("the panel has a room for the names in the address",
+    !nameDoc.querySelector('[data-panel="links"]').classList.contains("hidden"));
+  check("...and it says what any path already does",
+    text(names.dom, "ln-base") === "http://localhost:9002/mango",
+    text(names.dom, "ln-base"));
+  const nameRows = nameDoc.querySelectorAll("#ln-body tr");
+  check("...and it lists the names written down", nameRows.length === 2,
+    nameRows.length);
+  check("...with who came in through them",
+    nameDoc.querySelectorAll('#ln-body tr:first-child td[data-label="Where it goes"]')[0]
+      .textContent.trim() === "http://localhost:9002/mango" &&
+    nameDoc.querySelectorAll('#ln-body tr:first-child td[data-label="People"]')[0]
+      .textContent.trim() === "4",
+    text(names.dom, "ln-body").slice(0, 240));
+  check("...and a stopped one says so",
+    text(names.dom, "ln-body").includes("Stopped") &&
+    text(names.dom, "ln-sub").includes("1 stopped"),
+    text(names.dom, "ln-sub"));
+  check("...and the count on the tab", text(names.dom, "n-links") === "2",
+    text(names.dom, "n-links"));
+  check("a name somebody came in at but nobody wrote down is shown",
+    !nameDoc.getElementById("ln-strays-panel").classList.contains("hidden") &&
+    text(names.dom, "ln-strays").includes("/promo"),
+    text(names.dom, "ln-strays"));
+
+  // Nothing is written down without a name to write down.
+  const writes = names.calls.filter((call) => call.method === "POST").length;
+  nameDoc.getElementById("ln-name").value = "";
+  nameDoc.getElementById("ln-make").click();
+  await sleep(20);
+  check("a name is not written down out of nothing",
+    names.calls.filter((call) => call.method === "POST").length === writes &&
+    text(names.dom, "ln-note").toLowerCase().includes("no name"),
+    text(names.dom, "ln-note"));
+
+  // A name the app itself answers is refused, and the panel says why rather
+  // than showing a link that would be a 404.
+  nameDoc.getElementById("ln-name").value = "src/9";
+  nameDoc.getElementById("ln-make").click();
+  await sleep(30);
+  check("a name that is the app's own is refused, and said plainly",
+    text(names.dom, "ln-note").includes("the app's own"),
+    text(names.dom, "ln-note"));
+
+  nameDoc.getElementById("ln-name").value = "mango";
+  nameDoc.getElementById("ln-label").value = "the campaign";
+  nameDoc.getElementById("ln-make").click();
+  await sleep(30);
+  const wrote = names.calls.filter((call) => call.method === "POST").pop();
+  check("the name is what is sent to be written down",
+    wrote && JSON.parse(wrote.body).name === "mango", wrote);
+  check("...and the link comes back on this machine's own address",
+    nameDoc.getElementById("ln-result").value === "http://localhost:9002/mango",
+    nameDoc.getElementById("ln-result").value);
+
+  // Stopping a name is the one switch it has, and it asks the server.
+  nameDoc.querySelector('#ln-body button[data-switch="mango"]').click();
+  await sleep(30);
+  const switched = names.calls.filter((call) => call.method === "POST").pop();
+  check("a name can be stopped from the panel",
+    switched && /links\/switch$/.test(switched.url) &&
+    JSON.parse(switched.body).open === false, switched);
+  check("...and the panel says what that means",
+    text(names.dom, "ln-note").includes("opens nothing"),
+    text(names.dom, "ln-note"));
 
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);
